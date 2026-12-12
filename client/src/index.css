@@ -439,9 +439,13 @@ a:hover {
 
 .btn-ghost {
   background: transparent;
+  border: 1px solid transparent;
+  border-radius: 10px;
   color: var(--muted-foreground);
-  min-height: 38px;
-  padding: 0 10px;
+  min-height: 36px;
+  padding: 6px 10px;
+  font-size: 13px;
+  transition: background 0.15s ease, color 0.15s ease;
 }
 
 .btn-ghost:hover:not(:disabled) {
