@@ -1,4 +1,7 @@
 import { z } from "zod";
+import { COLUMBUS_PUBLIC_SPOTS } from "./columbus-zips";
+
+export * from "./columbus-zips";
 
 export const BRAND_NAME = "porchlight";
 export const UMBRELLA_BRAND = "I Believe in You";
@@ -79,7 +82,7 @@ export interface AdProduct {
 }
 
 /**
- * Database-driven local sponsor rate card (Section 2.2 — Pilot Ad Kit ZIP 43017).
+ * Database-driven local sponsor rate card (Section 2.2 — Greater Columbus Metro, all 55 ZIPs).
  * Stored as data rather than hardcoded UI copy so founders can adjust rates without an app release.
  */
 export const DEFAULT_AD_PRODUCTS: AdProduct[] = [
@@ -89,10 +92,10 @@ export const DEFAULT_AD_PRODUCTS: AdProduct[] = [
     priceLabel: "$149/mo",
     billingNote: "3-mo minimum · 12-mo rate lock · 1 per category",
     description:
-      "Includes rotating bottom Banner, Now-feed Offer Card, and Local Picks placement in your ZIP code.",
+      "Includes rotating bottom Banner, Now-feed Offer Card, and Local Picks placement in your Columbus ZIP code(s).",
     badge: "Max 8 per ZIP · Category exclusive",
     placement: "bundle",
-    capNote: "1 business per category in 43017",
+    capNote: "1 business per category per Columbus ZIP",
   },
   {
     id: "offer-card",
@@ -126,14 +129,8 @@ export const DEFAULT_AD_PRODUCTS: AdProduct[] = [
   },
 ];
 
-export const DUBLIN_PUBLIC_SPOTS = [
-  "Near Coffman Park",
-  "Near Bridge Park Plaza",
-  "Near Scioto Park",
-  "Near Avery Park",
-  "Near Emerald Fields",
-  "Near Dublin Library Lawn",
-] as const;
+/** Legacy alias retained for compatibility; prefer COLUMBUS_PUBLIC_SPOTS / getPublicSpotsForZip(). */
+export const DUBLIN_PUBLIC_SPOTS = COLUMBUS_PUBLIC_SPOTS;
 
 export interface Household {
   id: number;
@@ -524,7 +521,12 @@ export const insertLeadSchema = z.object({
   zips: z
     .string()
     .trim()
-    .regex(/^\d{5}(\s*,\s*\d{5})*$/, "Enter 5-digit ZIP codes separated by commas (e.g., 43017, 43016)"),
+    .refine(
+      (v) =>
+        /^(ALL_COLUMBUS|ALL COLUMBUS|ALL COLUMBUS ZIPS|COLUMBUS_CORE|432XX)$/i.test(v) ||
+        /^\d{5}(\s*,\s*\d{5})*$/.test(v),
+      "Enter 5-digit Columbus ZIP codes separated by commas (e.g., 43214, 43221, 43017) or ALL_COLUMBUS"
+    ),
   email: z.string().trim().email("Enter a valid email address"),
   placement: z.string().trim().min(2).max(40),
   notes: z.string().max(300).optional(),
@@ -568,7 +570,7 @@ export const insertSponsorSchema = z.object({
   cta: z.string().trim().min(2).max(24).default("Get deal"),
   logo: z.string().trim().min(1).max(3),
   hue: z.number().int().min(0).max(360).default(24),
-  distance: z.string().trim().max(24).default("In 43017"),
+  distance: z.string().trim().max(24).default("Columbus, OH"),
   website: z.string().url("Enter a valid https:// URL"),
   isFounding: z.boolean().default(false),
 });

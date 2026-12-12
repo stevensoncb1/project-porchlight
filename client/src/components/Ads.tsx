@@ -52,7 +52,7 @@ export function AdBanner({
         <div style={{ flex: 1, minWidth: 0 }}>
           <div className="ad-label">Ad · Non-personalized local backfill (npa=1)</div>
           <div className="truncate-1" style={{ fontSize: 13, fontWeight: 600 }}>
-            Your Dublin business could be right here
+            Your Columbus business could be right here
           </div>
           <div className="truncate-1 muted" style={{ fontSize: 12 }}>
             ZIP-only targeting · zero child data · Founding spots open

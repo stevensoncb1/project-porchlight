@@ -17,7 +17,15 @@ import {
 } from "../shared/engine";
 import { handleApiRequest } from "../shared/router";
 import type { PorchlightStore } from "../shared/pg-store";
-import type { PorchlightDB } from "../shared/schema";
+import {
+  COLUMBUS_CITY_ZIP_LIST,
+  COLUMBUS_METRO_ZIP_LIST,
+  expandZipInput,
+  formatZipCoverage,
+  getPublicSpotsForZip,
+  lookupColumbusZip,
+  type PorchlightDB,
+} from "../shared/schema";
 
 function makeMemoryStore(initial: PorchlightDB): PorchlightStore {
   let state = initial;
@@ -304,5 +312,54 @@ describe("Porchlight Phase 3: Launch Demo Controls, Multi-Device Auth & Edge Rou
       store
     );
     expect(corsDenied.headers.get("Access-Control-Allow-Origin")).toBeNull();
+  });
+
+  it("Columbus Metro ZIP Expansion: all 55 Greater Columbus ZIPs work for onboarding, parks, leads, and ZIP-only sponsors", () => {
+    expect(COLUMBUS_METRO_ZIP_LIST.length).toBe(55);
+    expect(COLUMBUS_CITY_ZIP_LIST.length).toBe(29);
+    expect(expandZipInput("ALL_COLUMBUS")).toEqual(COLUMBUS_METRO_ZIP_LIST);
+    expect(expandZipInput("COLUMBUS_CORE")).toEqual(COLUMBUS_CITY_ZIP_LIST);
+    expect(formatZipCoverage(COLUMBUS_METRO_ZIP_LIST)).toBe("All 55 Columbus Metro ZIPs");
+
+    const db = createSeedDB();
+
+    // Every single Columbus metro ZIP matches direct sponsors and has public meetup spots
+    for (const zip of COLUMBUS_METRO_ZIP_LIST) {
+      expect(lookupColumbusZip(zip)).not.toBeNull();
+      const res = getSponsorsForPlacement(db, { zipCode: zip, placement: "banner" });
+      expect(res.backfillMode).toBe("direct");
+      expect(res.sponsors.length).toBeGreaterThan(0);
+      expect(getPublicSpotsForZip(zip).length).toBeGreaterThanOrEqual(4);
+    }
+
+    // Real parent onboarding in Clintonville (43214) auto-resolves neighborhood/schoolZone metadata
+    const clintonville = onboardHousehold(
+      db,
+      {
+        isAdult18Plus: true,
+        acceptedTos: true,
+        phone: "(614) 555-2211",
+        email: "parent@clintonville.example",
+        householdName: "The Rivera Family",
+        parentName: "Elena Rivera",
+        neighborhood: "Clintonville",
+        zipCode: "43214",
+        streetAddress: "145 E Weber Rd, Columbus, OH 43214",
+        kids: [{ firstName: "Mateo", age: 8, interests: ["Soccer"] }],
+      },
+      Date.now(),
+      { uid: "fb_uid_rivera_43214", phoneNumber: "+16145552211", email: "parent@clintonville.example" }
+    );
+    expect(clintonville.household.zipCode).toBe("43214");
+    expect(clintonville.household.schoolZone).toBe("Clintonville / Beechwold");
+
+    // Advertiser lead supports ALL_COLUMBUS shorthand cleanly
+    const lead = submitAdvertiserLead(db, {
+      business: "Scioto Family Creamery",
+      zips: "ALL_COLUMBUS",
+      email: "owner@sciotocreamery.example",
+      placement: "founding-sponsor",
+    });
+    expect(lead.zips).toBe("ALL_COLUMBUS");
   });
 });

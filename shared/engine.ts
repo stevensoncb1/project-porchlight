@@ -8,6 +8,7 @@ import {
   insertSafetyReportSchema,
   insertSponsorSchema,
   joinCircleSchema,
+  lookupColumbusZip,
   onboardingHouseholdSchema,
   updateKidSchema,
   updatePlanSchema,
@@ -1072,6 +1073,8 @@ export function onboardHousehold(
 
   const hid = db.nextIds.household++;
   const hues = [18, 158, 202, 265, 325, 42, 130];
+  const zipTrimmed = data.zipCode.trim();
+  const zipMeta = lookupColumbusZip(zipTrimmed);
   const household: Household = {
     id: hid,
     name: data.householdName.trim(),
@@ -1081,9 +1084,9 @@ export function onboardHousehold(
     phoneE164,
     email,
     firebaseUid,
-    neighborhood: data.neighborhood.trim(),
-    zipCode: data.zipCode.trim(),
-    schoolZone: data.schoolZone?.trim() || (data.zipCode === "43017" ? "Scottish Corners Elem" : undefined),
+    neighborhood: data.neighborhood.trim() || zipMeta?.area || `ZIP ${zipTrimmed}`,
+    zipCode: zipTrimmed,
+    schoolZone: data.schoolZone?.trim() || zipMeta?.defaultSchoolZone || (zipMeta ? zipMeta.area : undefined),
     encryptedStreetAddress: data.streetAddress.trim(),
     hue: hues[hid % hues.length],
     verificationLevel: 1, // Level 1 Phone Verified (Level 3 triggered lazily on hosting!)

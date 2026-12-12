@@ -15,7 +15,14 @@ import {
   Store,
   Trash2,
 } from "lucide-react";
-import { AD_PLACEMENTS, type AdPlacement } from "@shared/schema";
+import {
+  AD_PLACEMENTS,
+  COLUMBUS_CITY_ZIP_LIST,
+  COLUMBUS_METRO_ZIP_LIST,
+  expandZipInput,
+  formatZipCoverage,
+  type AdPlacement,
+} from "@shared/schema";
 import { api, getStoredAdminKey, setStoredAdminKey } from "@/lib/api";
 import { hoursSince } from "@/lib/format";
 import { PorchlightWordmark, Sheet } from "@/components/Primitives";
@@ -39,7 +46,7 @@ export function AdminPage({
   const [category, setCategory] = useState("Ice Cream");
   const [offer, setOffer] = useState("");
   const [termsExclusions, setTermsExclusions] = useState("");
-  const [zipCodes, setZipCodes] = useState("43017, 43016");
+  const [zipCodes, setZipCodes] = useState("ALL_COLUMBUS");
   const [placement, setPlacement] = useState<AdPlacement>("banner");
   const [cta, setCta] = useState("Get deal");
   const [logo, setLogo] = useState("PL");
@@ -134,7 +141,7 @@ export function AdminPage({
               </div>
 
               <p className="muted" style={{ margin: 0, fontSize: 13 }}>
-                Toggle Dublin 43017 sample families &amp; sample sponsor ads on/off at any time, or permanently purge
+                Toggle Columbus sample families &amp; sample sponsor ads on/off at any time, or permanently purge
                 all sample demo records before inviting real families—100% of real parent accounts (
                 <strong>{snap.demoState.realHouseholdsCount}</strong>), real sponsors (
                 <strong>{snap.demoState.realSponsorsCount}</strong>), and advertiser leads are preserved.
@@ -206,7 +213,7 @@ export function AdminPage({
                     setDemoBusy(true);
                     try {
                       await api.resetDemo();
-                      onToast("Fresh Dublin 43017 demo neighborhood restored.");
+                      onToast("Fresh Columbus demo neighborhood restored.");
                       await load();
                       await onMutated();
                     } catch (err) {
@@ -391,7 +398,7 @@ export function AdminPage({
                   <div className="grid-2">
                     <label className="field">
                       <span className="field-label">Business name</span>
-                      <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Dublin Creamery" />
+                      <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Columbus Creamery" />
                     </label>
                     <label className="field">
                       <span className="field-label">Category</span>
@@ -413,8 +420,26 @@ export function AdminPage({
                   </label>
                   <div className="grid-2">
                     <label className="field">
-                      <span className="field-label">Target ZIPs (comma-separated)</span>
+                      <span className="field-label">Target ZIPs (comma-separated or ALL_COLUMBUS)</span>
                       <input className="input" value={zipCodes} onChange={(e) => setZipCodes(e.target.value)} />
+                      <div className="chip-row" style={{ marginTop: 4 }}>
+                        <button
+                          type="button"
+                          className="toggle-pill"
+                          style={{ minHeight: 28, fontSize: 11.5 }}
+                          onClick={() => setZipCodes("ALL_COLUMBUS")}
+                        >
+                          All {COLUMBUS_METRO_ZIP_LIST.length} Columbus ZIPs
+                        </button>
+                        <button
+                          type="button"
+                          className="toggle-pill"
+                          style={{ minHeight: 28, fontSize: 11.5 }}
+                          onClick={() => setZipCodes("COLUMBUS_CORE")}
+                        >
+                          Columbus 432xx ({COLUMBUS_CITY_ZIP_LIST.length})
+                        </button>
+                      </div>
                     </label>
                     <label className="field">
                       <span className="field-label">Placement</span>
@@ -456,10 +481,7 @@ export function AdminPage({
                     onClick={async () => {
                       setSavingSponsor(true);
                       try {
-                        const parsedZips = zipCodes
-                          .split(",")
-                          .map((z) => z.trim())
-                          .filter((z) => /^\d{5}$/.test(z));
+                        const parsedZips = expandZipInput(zipCodes);
                         await api.createSponsorAdmin({
                           name: name.trim(),
                           category: category.trim(),
@@ -470,7 +492,10 @@ export function AdminPage({
                           cta: cta.trim() || "Get deal",
                           logo: logo.trim() || "SP",
                           hue: 24,
-                          distance: `In ${parsedZips[0] || "43017"}`,
+                          distance:
+                            parsedZips.length > 3
+                              ? "Columbus, OH"
+                              : `In ${parsedZips[0] || "Columbus"}`,
                           website: website.trim(),
                           isFounding,
                         });
@@ -506,7 +531,7 @@ export function AdminPage({
                         </div>
                         <div style={{ fontSize: 13.5 }}>{sp.offer}</div>
                         <div className="muted" style={{ fontSize: 12 }}>
-                          ZIPs: {sp.zipCodes.join(", ")} · {sp.impressions} imp · {sp.taps} taps · {sp.saves} saves
+                          ZIPs: {formatZipCoverage(sp.zipCodes)} · {sp.impressions} imp · {sp.taps} taps · {sp.saves} saves
                         </div>
                       </div>
                       <button
@@ -623,7 +648,7 @@ export function AdminPage({
       >
         <div className="stack-md">
           <p className="muted" style={{ margin: 0, fontSize: 13.5 }}>
-            This prepares Porchlight for live Dublin 43017 families: every real parent signup, real circle, real local
+            This prepares Porchlight for live Columbus, OH families: every real parent signup, real circle, real local
             sponsor, and inbound advertiser lead stays untouched, and an immutable <code>DEMO_DATA_PURGED</code> entry
             is written to <code>audit_logs</code>.
           </p>

@@ -1,4 +1,5 @@
 import {
+  COLUMBUS_METRO_ZIP_LIST,
   CURRENT_TOS_VERSION,
   DEFAULT_AD_PRODUCTS,
   type PorchlightDB,
@@ -16,7 +17,7 @@ function nextDaySlotIso(daysAhead: number, hour24: number, minute: number, nowMs
 }
 
 /**
- * Generates a fresh Dublin, OH (43017 / 43016) Demo Neighborhood dataset
+ * Generates a fresh Columbus, OH Metro (all 55 ZIPs) Demo Neighborhood dataset
  * matching the Master Specification's 7 families, per-child visibility lock (12-yr-old Jack),
  * pending organizer approval, live + upcoming windows, incoming pending request, and
  * Ohio OAC 109:4-3-02(D)-compliant sample sponsor listings.
@@ -476,12 +477,12 @@ export function createSeedDB(nowMs: number = Date.now()): PorchlightDB {
         offer: "Kids cone $1 off after any afternoon playdate",
         termsExclusions:
           "Sample demo offer. Valid Mon–Fri 2–6 PM on single scoop kids cones only; limit 2 per family; cannot combine with other discounts.",
-        zipCodes: ["43017", "43016"],
+        zipCodes: [...COLUMBUS_METRO_ZIP_LIST],
         placement: "banner",
         cta: "Get deal",
         logo: "MS",
         hue: 28,
-        distance: "0.8 mi · 43017",
+        distance: "Columbus, OH",
         website: "https://projectporchlight.app/advertise",
         isFounding: true,
         isSampleDemo: true,
@@ -496,13 +497,13 @@ export function createSeedDB(nowMs: number = Date.now()): PorchlightDB {
         category: "Family Pizza · Sample",
         offer: "Free garlic knots with any large family pie",
         termsExclusions:
-          "Sample demo offer. Dine-in or carryout only in ZIP 43017; minimum 1 large specialty or cheese pizza; excludes third-party delivery.",
-        zipCodes: ["43017", "43016"],
+          "Sample demo offer. Dine-in or carryout across Greater Columbus ZIPs; minimum 1 large specialty or cheese pizza; excludes third-party delivery.",
+        zipCodes: [...COLUMBUS_METRO_ZIP_LIST],
         placement: "plans",
         cta: "Get deal",
         logo: "SB",
         hue: 12,
-        distance: "1.1 mi · 43017",
+        distance: "Columbus, OH",
         website: "https://projectporchlight.app/advertise",
         isFounding: true,
         isSampleDemo: true,
@@ -518,12 +519,12 @@ export function createSeedDB(nowMs: number = Date.now()): PorchlightDB {
         offer: "Bring a friend: 2nd kid jump pass 50% off",
         termsExclusions:
           "Sample demo offer. Valid weekdays before 4 PM; grip socks required ($3 if not owned); parent waiver required on-site.",
-        zipCodes: ["43017", "43016"],
+        zipCodes: [...COLUMBUS_METRO_ZIP_LIST],
         placement: "feed",
         cta: "Book",
         logo: "BB",
         hue: 196,
-        distance: "1.4 mi · 43017",
+        distance: "Columbus, OH",
         website: "https://projectporchlight.app/advertise",
         isFounding: true,
         isSampleDemo: true,
@@ -539,12 +540,12 @@ export function createSeedDB(nowMs: number = Date.now()): PorchlightDB {
         offer: "Free 30-min water-safety evaluation for new swimmers",
         termsExclusions:
           "Sample demo offer. New students ages 3–12 only; advance booking required; subject to lane availability.",
-        zipCodes: ["43017", "43016"],
+        zipCodes: [...COLUMBUS_METRO_ZIP_LIST],
         placement: "banner",
         cta: "Learn more",
         logo: "RS",
         hue: 210,
-        distance: "1.9 mi · 43017",
+        distance: "Columbus, OH",
         website: "https://projectporchlight.app/advertise",
         isFounding: false,
         isSampleDemo: true,
@@ -560,12 +561,12 @@ export function createSeedDB(nowMs: number = Date.now()): PorchlightDB {
         offer: "Early sibling discount: $25 off weekly outdoor camp",
         termsExclusions:
           "Sample demo offer. Applies to second sibling enrolled in the same summer week; non-transferable; registration closes May 15.",
-        zipCodes: ["43017", "43016"],
+        zipCodes: [...COLUMBUS_METRO_ZIP_LIST],
         placement: "camps",
         cta: "Learn more",
         logo: "TC",
         hue: 145,
-        distance: "2.2 mi · 43017",
+        distance: "Columbus, OH",
         website: "https://projectporchlight.app/advertise",
         isFounding: false,
         isSampleDemo: true,
@@ -585,7 +586,7 @@ export function createSeedDB(nowMs: number = Date.now()): PorchlightDB {
         actorId: "system",
         action: "SEED_DEMO_NEIGHBORHOOD",
         targetType: "system",
-        targetId: "dublin-43017",
+        targetId: "columbus-metro",
         metadata: { households: 7, circles: 4, mode: "demo" },
         createdAt: earlierIso,
       },

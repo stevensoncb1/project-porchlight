@@ -2,11 +2,15 @@ import React, { useEffect, useState } from "react";
 import { ArrowLeft, CheckCircle2, ShieldCheck, Sparkles } from "lucide-react";
 import {
   AD_RULES,
+  COLUMBUS_CITY_ZIP_LIST,
+  COLUMBUS_METRO_ZIPS,
+  COLUMBUS_METRO_ZIP_LIST,
   DEFAULT_AD_PRODUCTS,
   PROHIBITED_AD_CATEGORIES,
   SUPPORT_EMAIL,
   UMBRELLA_BRAND,
   type AdProduct,
+  type ColumbusRegion,
 } from "@shared/schema";
 import { api } from "@/lib/api";
 import { PorchlightWordmark } from "@/components/Primitives";
@@ -21,7 +25,7 @@ export function AdvertisePage({
   const [products, setProducts] = useState<AdProduct[]>(DEFAULT_AD_PRODUCTS);
   const [selectedPlacement, setSelectedPlacement] = useState<string>(DEFAULT_AD_PRODUCTS[0].id);
   const [business, setBusiness] = useState("");
-  const [zips, setZips] = useState("43017");
+  const [zips, setZips] = useState("ALL_COLUMBUS");
   const [email, setEmail] = useState("");
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -33,9 +37,17 @@ export function AdvertisePage({
     }).catch(() => {});
   }, []);
 
-  const validZips = /^\d{5}(\s*,\s*\d{5})*$/.test(zips.trim());
+  const validZips =
+    /^(ALL_COLUMBUS|ALL COLUMBUS|ALL COLUMBUS ZIPS|COLUMBUS_CORE|432XX)$/i.test(zips.trim()) ||
+    /^\d{5}(\s*,\s*\d{5})*$/.test(zips.trim());
   const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
   const canSubmit = business.trim().length >= 2 && validZips && validEmail && !submitting;
+
+  const zipRegions: ColumbusRegion[] = [
+    "Columbus City Proper (432xx)",
+    "North & West Suburbs (430xx)",
+    "South & East Suburbs (431xx)",
+  ];
 
   return (
     <div className="full-page-shell">
@@ -62,13 +74,14 @@ export function AdvertisePage({
         {/* Honest Launch Market Facts (Ohio CSPA § 1345.02 — ZERO fabricated audience numbers!) */}
         <section className="grid-2" style={{ gap: 12 }}>
           <div className="card stack-xs">
-            <span className="ad-label">Market 1 Launch Pilot</span>
+            <span className="ad-label">Greater Columbus Launch Coverage</span>
             <strong className="font-display" style={{ fontSize: 22 }}>
-              Dublin, OH · 43017 &amp; 43016
+              Columbus, OH · All {COLUMBUS_METRO_ZIP_LIST.length} Metro ZIPs
             </strong>
             <span className="muted" style={{ fontSize: 13 }}>
-              Launching school-zone by school-zone across Dublin elementary neighborhoods (~11,895 households with kids
-              per U.S. Census ZIP data).
+              Live across all {COLUMBUS_CITY_ZIP_LIST.length} Columbus 432xx city ZIPs plus all 26 Franklin County
+              &amp; suburban ZIPs (Dublin, Upper Arlington, Clintonville, German Village, Bexley, Grandview,
+              Worthington, Westerville, Gahanna, New Albany, Hilliard, Powell, Grove City, Pickerington &amp; more).
             </span>
           </div>
           <div className="card stack-xs">
@@ -78,9 +91,37 @@ export function AdvertisePage({
             </strong>
             <span className="muted" style={{ fontSize: 13 }}>
               Zero child data ever shared. Every offer includes clear terms &amp; exclusions (Ohio OAC 109:4-3-02).
-              Live verified ZIP counts unlock as each zone opens.
+              Sponsor a single neighborhood ZIP, a cluster, or all {COLUMBUS_METRO_ZIP_LIST.length} Columbus ZIPs.
             </span>
           </div>
+        </section>
+
+        {/* Supported Columbus Metro ZIP Directory */}
+        <section className="card-subtle">
+          <details>
+            <summary style={{ cursor: "pointer", fontWeight: 600, fontSize: 14 }}>
+              View all {COLUMBUS_METRO_ZIP_LIST.length} supported Columbus, OH ZIP codes (432xx · 430xx · 431xx)
+            </summary>
+            <div className="stack-sm" style={{ marginTop: 12 }}>
+              {zipRegions.map((region) => {
+                const items = COLUMBUS_METRO_ZIPS.filter((z) => z.region === region);
+                return (
+                  <div key={region} className="stack-xs">
+                    <span className="ad-label">
+                      {region} · {items.length} ZIPs
+                    </span>
+                    <div className="chip-row">
+                      {items.map((entry) => (
+                        <span key={entry.zip} className="meta-chip">
+                          <strong>{entry.zip}</strong> · {entry.area}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </details>
         </section>
 
         {/* Founding Sponsor Callout */}
@@ -91,7 +132,7 @@ export function AdvertisePage({
           <div className="row" style={{ gap: 8, color: "var(--glow-ink)" }}>
             <Sparkles size={18} />
             <strong className="font-display" style={{ fontSize: 17 }}>
-              Dublin Founding Sponsor Window (Max 8 per ZIP · 1 per category)
+              Columbus Founding Sponsor Window (Max 8 per ZIP · 1 per category)
             </strong>
           </div>
           <p style={{ margin: 0, fontSize: 14, color: "var(--foreground)" }}>
@@ -200,18 +241,64 @@ export function AdvertisePage({
                 <input
                   className="input"
                   maxLength={80}
-                  placeholder="e.g. Dublin Scoops & Bakery"
+                  placeholder="e.g. Short North Scoops & Bakery"
                   value={business}
                   onChange={(e) => setBusiness(e.target.value)}
                 />
               </label>
 
+              <div className="stack-xs">
+                <span className="field-label">Quick Columbus ZIP presets</span>
+                <div className="chip-row">
+                  <button
+                    type="button"
+                    className={`toggle-pill ${zips === "ALL_COLUMBUS" ? "active" : ""}`}
+                    style={{ minHeight: 32, fontSize: 12 }}
+                    onClick={() => setZips("ALL_COLUMBUS")}
+                  >
+                    All {COLUMBUS_METRO_ZIP_LIST.length} Columbus ZIPs
+                  </button>
+                  <button
+                    type="button"
+                    className={`toggle-pill ${zips === "COLUMBUS_CORE" ? "active" : ""}`}
+                    style={{ minHeight: 32, fontSize: 12 }}
+                    onClick={() => setZips("COLUMBUS_CORE")}
+                  >
+                    Columbus Core (432xx)
+                  </button>
+                  <button
+                    type="button"
+                    className={`toggle-pill ${zips === "43220, 43221, 43212, 43017, 43016, 43065" ? "active" : ""}`}
+                    style={{ minHeight: 32, fontSize: 12 }}
+                    onClick={() => setZips("43220, 43221, 43212, 43017, 43016, 43065")}
+                  >
+                    NW / UA / Grandview / Dublin
+                  </button>
+                  <button
+                    type="button"
+                    className={`toggle-pill ${zips === "43081, 43082, 43054, 43230, 43209" ? "active" : ""}`}
+                    style={{ minHeight: 32, fontSize: 12 }}
+                    onClick={() => setZips("43081, 43082, 43054, 43230, 43209")}
+                  >
+                    NE / Westerville / New Albany / Gahanna
+                  </button>
+                  <button
+                    type="button"
+                    className={`toggle-pill ${zips === "43026, 43123, 43147, 43110" ? "active" : ""}`}
+                    style={{ minHeight: 32, fontSize: 12 }}
+                    onClick={() => setZips("43026, 43123, 43147, 43110")}
+                  >
+                    Hilliard / Grove City / Pickerington
+                  </button>
+                </div>
+              </div>
+
               <div className="grid-2">
                 <label className="field">
-                  <span className="field-label">Target 5-digit ZIP code(s)</span>
+                  <span className="field-label">Target 5-digit ZIP code(s) or ALL_COLUMBUS</span>
                   <input
                     className="input"
-                    placeholder="43017, 43016"
+                    placeholder="43214, 43221, 43017 or ALL_COLUMBUS"
                     value={zips}
                     onChange={(e) => setZips(e.target.value)}
                   />

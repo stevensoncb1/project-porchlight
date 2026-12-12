@@ -483,7 +483,7 @@ export function App() {
         <main className="phone-scroll" ref={scrollRef}>
           {me?.household.isDemo && me.demoModeEnabled !== false && (
             <div className="demo-strip">
-              <span>Dublin 43017 Demo · Tap {me.household.shortName} to switch or create yours</span>
+              <span>Columbus Demo · Tap {me.household.shortName} to switch or create yours</span>
               <button
                 type="button"
                 onClick={() => setOnboarding({ open: true })}
@@ -505,7 +505,7 @@ export function App() {
           {needsLaunchAuth ? (
             <div className="card stack-md" style={{ marginTop: 12 }}>
               <div className="stack-xs">
-                <span className="ad-label">{UMBRELLA_BRAND} · Dublin, OH</span>
+                <span className="ad-label">{UMBRELLA_BRAND} · Columbus, OH</span>
                 <h1 className="font-display" style={{ margin: 0, fontSize: 24, fontWeight: 600 }}>
                   When the porch light is on, the kids can come over.
                 </h1>
@@ -834,6 +834,7 @@ export function App() {
             open={postSheet.open}
             initialMode={postSheet.mode}
             initialWhen={postSheet.when}
+            householdZip={me.household.zipCode}
             kids={me.kids}
             circles={me.circles}
             onClose={() => setPostSheet((p) => ({ ...p, open: false }))}
@@ -947,7 +948,7 @@ export function App() {
             open={switcherOpen}
             onClose={() => setSwitcherOpen(false)}
             title="Switch household or explore"
-            subtitle="Test every circle, trust level, and per-child privacy lock across Dublin 43017."
+            subtitle="Test every circle, trust level, and per-child privacy lock across Greater Columbus, OH."
           >
             <div className="stack-md">
               <button
@@ -1053,7 +1054,7 @@ export function App() {
                     await api.resetDemo();
                     switchHousehold(1);
                     await refreshAll(1);
-                    pushToast("Demo neighborhood reset to fresh Dublin 43017 seed.");
+                    pushToast("Demo neighborhood reset to fresh Columbus seed.");
                   }}
                 >
                   <RotateCcw size={14} />

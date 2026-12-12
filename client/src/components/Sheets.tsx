@@ -2,8 +2,10 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Minus, Plus, ShieldCheck, AlertTriangle, CheckCircle2, Lock, Smartphone, Mail } from "lucide-react";
 import {
   ACTIVITIES,
-  DUBLIN_PUBLIC_SPOTS,
+  COLUMBUS_METRO_ZIPS,
+  getPublicSpotsForZip,
   LEVEL3_DISCLOSURE,
+  lookupColumbusZip,
   WHERE_MODES,
   WHERE_MODE_LABELS,
   type CircleView,
@@ -36,6 +38,7 @@ export function PostSheet({
   open,
   initialMode,
   initialWhen,
+  householdZip,
   kids,
   circles,
   onClose,
@@ -44,6 +47,7 @@ export function PostSheet({
   open: boolean;
   initialMode: "free" | "ask";
   initialWhen: "now" | "later";
+  householdZip?: string;
   kids: KidView[];
   circles: CircleView[];
   onClose: () => void;
@@ -353,12 +357,12 @@ export function PostSheet({
             <div className="stack-xs" style={{ marginTop: 6 }}>
               <input
                 className="input"
-                placeholder="General area (e.g., Near Coffman Park)"
+                placeholder={`General area (e.g., ${getPublicSpotsForZip(householdZip)[0] || "Near Park of Roses"})`}
                 value={place}
                 onChange={(e) => setPlace(e.target.value)}
               />
               <div className="chip-row">
-                {DUBLIN_PUBLIC_SPOTS.slice(0, 4).map((spot) => (
+                {getPublicSpotsForZip(householdZip).slice(0, 4).map((spot) => (
                   <button
                     key={spot}
                     type="button"
@@ -867,8 +871,9 @@ export function OnboardingModal({
   const [householdName, setHouseholdName] = useState("");
   const [parentName, setParentName] = useState("");
   const [neighborhood, setNeighborhood] = useState("");
-  const [zipCode, setZipCode] = useState("43017");
-  const [schoolZone, setSchoolZone] = useState("Scottish Corners Elem");
+  const [zipCode, setZipCode] = useState("");
+  const [schoolZone, setSchoolZone] = useState("");
+  const matchedColumbusZip = useMemo(() => lookupColumbusZip(zipCode), [zipCode]);
   const [streetAddress, setStreetAddress] = useState("");
   const [joinCode, setJoinCode] = useState(prefillCode || "");
   const [kids, setKids] = useState<Array<{ firstName: string; age: string; interests: string[] }>>([
@@ -1182,30 +1187,53 @@ export function OnboardingModal({
           </label>
           <div className="grid-2">
             <label className="field">
+              <span className="field-label">5-digit Columbus ZIP</span>
+              <input
+                className="input"
+                list="columbus-zip-options"
+                maxLength={5}
+                placeholder="e.g., 43214, 43221, 43017"
+                value={zipCode}
+                onChange={(e) => {
+                  const next = e.target.value.replace(/\D/g, "").slice(0, 5);
+                  setZipCode(next);
+                  const found = lookupColumbusZip(next);
+                  if (found && !neighborhood.trim()) {
+                    setNeighborhood(found.area.split(" / ")[0]);
+                  }
+                }}
+              />
+              <datalist id="columbus-zip-options">
+                {COLUMBUS_METRO_ZIPS.map((z) => (
+                  <option key={z.zip} value={z.zip}>
+                    {z.zip} — {z.area}
+                  </option>
+                ))}
+              </datalist>
+            </label>
+            <label className="field">
               <span className="field-label">Neighborhood</span>
               <input
                 className="input"
-                placeholder="Oak Hollow"
+                placeholder="e.g., Clintonville, German Village"
                 value={neighborhood}
                 onChange={(e) => setNeighborhood(e.target.value)}
               />
             </label>
-            <label className="field">
-              <span className="field-label">5-digit ZIP</span>
-              <input
-                className="input"
-                maxLength={5}
-                placeholder="43017"
-                value={zipCode}
-                onChange={(e) => setZipCode(e.target.value.replace(/\D/g, ""))}
-              />
-            </label>
           </div>
+          {matchedColumbusZip && (
+            <div className="row" style={{ gap: 6 }}>
+              <span className="meta-chip live">
+                <CheckCircle2 size={12} />
+                {matchedColumbusZip.area} · Columbus, OH ({matchedColumbusZip.zip})
+              </span>
+            </div>
+          )}
           <label className="field">
-            <span className="field-label">Elementary school zone (optional, for 40-family density tracker)</span>
+            <span className="field-label">Elementary school zone (optional, for neighborhood density tracker)</span>
             <input
               className="input"
-              placeholder="Scottish Corners Elem"
+              placeholder="e.g., Clinton Elem, Windermere, Scottish Corners"
               value={schoolZone}
               onChange={(e) => setSchoolZone(e.target.value)}
             />
@@ -1378,7 +1406,7 @@ export function SignInModal({
             <strong>Live Firebase Auth not connected yet</strong>
             <p className="muted" style={{ margin: 0, fontSize: 13 }}>
               Configure <code>VITE_FIREBASE_*</code> and <code>FIREBASE_PROJECT_ID</code> in Cloudflare Pages to enable
-              live multi-device Phone OTP and Email sign-in for Dublin 43017 families.
+              live multi-device Phone OTP and Email sign-in for Columbus, OH families.
             </p>
           </div>
         ) : (
