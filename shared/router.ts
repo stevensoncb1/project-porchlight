@@ -125,7 +125,10 @@ async function handleApiRequestInner(
   const authEnforced = firebaseProjectId.length > 0;
 
   try {
-    if (method === "GET" && path === "/health") {
+    if ((method === "GET" || method === "HEAD") && path === "/health") {
+      if (method === "HEAD") {
+        return new Response(null, { status: 200, headers: { "Content-Type": "application/json" } });
+      }
       const meta = await store.read((db) => ({
         demoModeEnabled: isDemoVisible(db),
         hasDemoRecords: hasDemoData(db),
