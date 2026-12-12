@@ -54,8 +54,8 @@ export function AdvertisePage({
             Reach local parents right when they&apos;re deciding what to do today.
           </h1>
           <p className="muted" style={{ margin: 0, fontSize: 15.5, maxWidth: 640 }}>
-            Porchlight is 100% free for every family forever because trusted neighborhood businesses sponsor the app—
-            targeted strictly by ZIP code, with zero child tracking.
+            Porchlight is 100% free for every family forever because trusted neighborhood businesses sponsor the
+            app—targeted strictly by ZIP code, with zero child tracking.
           </p>
         </header>
 

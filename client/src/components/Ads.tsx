@@ -82,7 +82,7 @@ export function AdBanner({
         <div className="truncate-1" style={{ fontSize: 13.5, fontWeight: 600 }}>
           {sp.name}
         </div>
-        <div className="truncate-1 muted" style={{ fontSize: 12 }}>
+        <div className="truncate-2 muted" style={{ fontSize: 12 }}>
           {sp.offer}
         </div>
         <div className="row" style={{ gap: 10, marginTop: 2 }}>
@@ -109,7 +109,10 @@ export function AdBanner({
                     width: i === idx ? 12 : 5,
                     height: 5,
                     borderRadius: 999,
-                    background: i === idx ? "var(--primary)" : "var(--border)",
+                    background:
+                      i === idx
+                        ? "var(--primary)"
+                        : "color-mix(in srgb, var(--muted-foreground) 45%, transparent)",
                     transition: "width 0.2s ease",
                   }}
                 />
@@ -121,6 +124,7 @@ export function AdBanner({
       <button
         type="button"
         className="btn btn-primary btn-sm btn-pill"
+        style={{ flexShrink: 0, whiteSpace: "nowrap" }}
         onClick={() => onOpenOffer(sp)}
       >
         {sp.cta}

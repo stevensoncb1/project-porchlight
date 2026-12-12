@@ -156,7 +156,7 @@ export function AdminPage({
                 </div>
               )}
 
-              <div className="chip-row">
+              <div className="admin-demo-actions">
                 {snap.demoState.hasDemoRecords && (
                   <button
                     type="button"

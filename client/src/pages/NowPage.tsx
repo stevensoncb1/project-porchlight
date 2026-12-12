@@ -370,10 +370,11 @@ export function NowPage({
             ))}
           </div>
 
-          <div className="grid-2" style={{ paddingTop: 4 }}>
+          <div className="porch-cta-row">
             <button
               type="button"
               className="btn btn-primary"
+              style={{ flex: 1 }}
               disabled={selectedKidIds.length === 0 || circles.length === 0 || postingQuick}
               onClick={async () => {
                 setPostingQuick(true);
@@ -389,6 +390,7 @@ export function NowPage({
             <button
               type="button"
               className="btn btn-outline"
+              style={{ flexShrink: 0 }}
               onClick={() => onOpenPostSheet("free", "now")}
             >
               <SlidersHorizontal size={15} />

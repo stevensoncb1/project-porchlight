@@ -1028,9 +1028,10 @@ export function OnboardingModal({
               </div>
             ) : !firebaseLive || authTab === "phone" ? (
               <>
-                <div className="row">
+                <div className="row" style={{ alignItems: "stretch" }}>
                   <input
                     className="input"
+                    style={{ flex: 1, minWidth: 0 }}
                     type="tel"
                     placeholder="(614) 555-0199"
                     value={phone}
@@ -1039,6 +1040,7 @@ export function OnboardingModal({
                   <button
                     type="button"
                     className="btn btn-outline"
+                    style={{ whiteSpace: "nowrap", flexShrink: 0 }}
                     disabled={phoneDigits.length < 10 || authBusy}
                     onClick={async () => {
                       setAuthError(null);
@@ -1408,9 +1410,10 @@ export function SignInModal({
 
             {tab === "phone" ? (
               <div className="stack-sm">
-                <div className="row">
+                <div className="row" style={{ alignItems: "stretch" }}>
                   <input
                     className="input"
+                    style={{ flex: 1, minWidth: 0 }}
                     type="tel"
                     placeholder="(614) 555-0199"
                     value={phone}
@@ -1419,6 +1422,7 @@ export function SignInModal({
                   <button
                     type="button"
                     className="btn btn-outline"
+                    style={{ whiteSpace: "nowrap", flexShrink: 0 }}
                     disabled={phoneDigits.length < 10 || busy}
                     onClick={async () => {
                       setError(null);
