@@ -1,0 +1,17 @@
+{
+  "name": "Porchlight — I Believe in You",
+  "short_name": "porchlight",
+  "description": "When the porch light is on, the kids can come over. See which friends can play. Skip the six texts.",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#F7F3EB",
+  "theme_color": "#19212E",
+  "icons": [
+    {
+      "src": "favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
