@@ -112,6 +112,7 @@ function saveLocalDB(db: PorchlightDB) {
 }
 
 let remoteAvailable: boolean | null = null;
+let checkRemoteInFlight: Promise<boolean> | null = null;
 let activeApiBase = "";
 let lastHealth: HealthInfo | null = null;
 
@@ -139,30 +140,38 @@ async function probeApiBase(base: string): Promise<HealthInfo | null> {
 
 async function checkRemote(): Promise<boolean> {
   if (remoteAvailable !== null) return remoteAvailable;
+  if (checkRemoteInFlight) return checkRemoteInFlight;
 
-  // Prefer same-origin /api/* first (Cloudflare Pages / Express / Netlify),
-  // then fall back to configured VITE_API_BASE (e.g. Cloudflare Pages Functions backend).
-  const sameOrigin = await probeApiBase("");
-  if (sameOrigin) {
-    activeApiBase = "";
-    lastHealth = sameOrigin;
-    remoteAvailable = true;
-    return true;
-  }
+  checkRemoteInFlight = (async () => {
+    const configuredBase = (import.meta.env.VITE_API_BASE || "").trim().replace(/\/+$/, "");
+    const isLocalHost =
+      typeof window !== "undefined" &&
+      (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1");
 
-  const configuredBase = (import.meta.env.VITE_API_BASE || "").trim().replace(/\/+$/, "");
-  if (configuredBase) {
-    const external = await probeApiBase(configuredBase);
-    if (external) {
-      activeApiBase = configuredBase;
-      lastHealth = external;
-      remoteAvailable = true;
-      return true;
+    // On static hosts with an explicit VITE_API_BASE (e.g. GitHub Pages -> Cloudflare Pages Functions),
+    // probe configuredBase first to avoid noisy 404s; on native Cloudflare Pages / localhost, probe same-origin first.
+    const candidates =
+      configuredBase && !isLocalHost ? [configuredBase, ""] : ["", ...(configuredBase ? [configuredBase] : [])];
+
+    for (const candidate of candidates) {
+      const info = await probeApiBase(candidate);
+      if (info) {
+        activeApiBase = candidate;
+        lastHealth = info;
+        remoteAvailable = true;
+        return true;
+      }
     }
-  }
 
-  remoteAvailable = false;
-  return false;
+    remoteAvailable = false;
+    return false;
+  })();
+
+  try {
+    return await checkRemoteInFlight;
+  } finally {
+    checkRemoteInFlight = null;
+  }
 }
 
 async function remoteFetch<T>(url: string, init?: RequestInit): Promise<T> {
