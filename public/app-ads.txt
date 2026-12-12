@@ -1,4 +1,3 @@
 # Porchlight app-ads.txt (Google AdMob Limited Ads Ownership Verification)
-# Replace pub-0000000000000000 with your founder-owned AdMob Publisher ID before store launch.
 # Built under I Believe in You · https://projectporchlight.app
-google.com, pub-0000000000000000, DIRECT, f08c47fec0942fa0
+google.com, pub-2453429996785276, DIRECT, f08c47fec0942fa0
