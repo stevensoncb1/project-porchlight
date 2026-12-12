@@ -287,5 +287,22 @@ describe("Porchlight Phase 3: Launch Demo Controls, Multi-Device Auth & Edge Rou
     );
     expect(hostDenied.status).toBe(403);
     expect((await hostDenied.json()).code).toBe("VERIFICATION_REQUIRED");
+
+    // Allowlisted origin receives CORS headers; untrusted origin does not
+    const corsOk = await handleApiRequest(
+      new Request("https://project-porchlight.pages.dev/api/health", {
+        headers: { Origin: "https://projectporchlight.app" },
+      }),
+      store
+    );
+    expect(corsOk.headers.get("Access-Control-Allow-Origin")).toBe("https://projectporchlight.app");
+
+    const corsDenied = await handleApiRequest(
+      new Request("https://project-porchlight.pages.dev/api/health", {
+        headers: { Origin: "https://evil.example.com" },
+      }),
+      store
+    );
+    expect(corsDenied.headers.get("Access-Control-Allow-Origin")).toBeNull();
   });
 });

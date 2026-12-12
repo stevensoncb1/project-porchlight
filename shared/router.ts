@@ -48,6 +48,36 @@ export interface PorchlightApiEnv {
   ADMIN_SECRET?: string;
 }
 
+const ALLOWED_ORIGINS = new Set([
+  "https://projectporchlight.app",
+  "https://www.projectporchlight.app",
+  "https://project-porchlight.pages.dev",
+  "https://stevensoncb1.github.io",
+]);
+
+function resolveCorsOrigin(req: Request): string | null {
+  const origin = req.headers.get("origin") || req.headers.get("Origin");
+  if (!origin) return null;
+  if (ALLOWED_ORIGINS.has(origin)) return origin;
+  if (/^https:\/\/[a-z0-9-]+\.project-porchlight\.pages\.dev$/i.test(origin)) return origin;
+  if (/^http:\/\/localhost(:\d+)?$/i.test(origin)) return origin;
+  return null;
+}
+
+function withCors(res: Response, corsOrigin: string | null): Response {
+  if (!corsOrigin) return res;
+  const headers = new Headers(res.headers);
+  headers.set("Access-Control-Allow-Origin", corsOrigin);
+  headers.set("Vary", "Origin");
+  headers.set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS");
+  headers.set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Porchlight-Admin-Key");
+  return new Response(res.body, {
+    status: res.status,
+    statusText: res.statusText,
+    headers,
+  });
+}
+
 function checkAdminAuth(req: Request, env: PorchlightApiEnv) {
   const secret = env.ADMIN_SECRET?.trim();
   if (!secret) return; // open in prototype/founder-staging until ADMIN_SECRET is set
@@ -71,6 +101,19 @@ function checkAdminAuth(req: Request, env: PorchlightApiEnv) {
  * and toggleable/purgeable demo data controls.
  */
 export async function handleApiRequest(
+  req: Request,
+  store: PorchlightStore,
+  env: PorchlightApiEnv = {}
+): Promise<Response> {
+  const corsOrigin = resolveCorsOrigin(req);
+  if (req.method.toUpperCase() === "OPTIONS") {
+    return withCors(new Response(null, { status: 204 }), corsOrigin);
+  }
+  const inner = await handleApiRequestInner(req, store, env);
+  return withCors(inner, corsOrigin);
+}
+
+async function handleApiRequestInner(
   req: Request,
   store: PorchlightStore,
   env: PorchlightApiEnv = {}

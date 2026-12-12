@@ -112,26 +112,55 @@ function saveLocalDB(db: PorchlightDB) {
 }
 
 let remoteAvailable: boolean | null = null;
+let activeApiBase = "";
 let lastHealth: HealthInfo | null = null;
 
-async function checkRemote(): Promise<boolean> {
-  if (remoteAvailable !== null) return remoteAvailable;
+function buildApiUrl(path: string): string {
+  return `${activeApiBase}${path}`;
+}
+
+async function probeApiBase(base: string): Promise<HealthInfo | null> {
   try {
-    const res = await fetch("/api/health", { method: "GET" });
+    const res = await fetch(`${base}/api/health`, { method: "GET" });
     if (res.ok) {
       const ct = res.headers.get("content-type") || "";
       if (ct.includes("application/json")) {
         const data = await res.json();
         if (data?.app === "porchlight") {
-          remoteAvailable = true;
-          lastHealth = data as HealthInfo;
-          return true;
+          return data as HealthInfo;
         }
       }
     }
   } catch {
-    // fallback to embedded authoritative engine
+    // ignore unreachable candidate
   }
+  return null;
+}
+
+async function checkRemote(): Promise<boolean> {
+  if (remoteAvailable !== null) return remoteAvailable;
+
+  // Prefer same-origin /api/* first (Cloudflare Pages / Express / Netlify),
+  // then fall back to configured VITE_API_BASE (e.g. Cloudflare Pages Functions backend).
+  const sameOrigin = await probeApiBase("");
+  if (sameOrigin) {
+    activeApiBase = "";
+    lastHealth = sameOrigin;
+    remoteAvailable = true;
+    return true;
+  }
+
+  const configuredBase = (import.meta.env.VITE_API_BASE || "").trim().replace(/\/+$/, "");
+  if (configuredBase) {
+    const external = await probeApiBase(configuredBase);
+    if (external) {
+      activeApiBase = configuredBase;
+      lastHealth = external;
+      remoteAvailable = true;
+      return true;
+    }
+  }
+
   remoteAvailable = false;
   return false;
 }
@@ -154,7 +183,7 @@ async function remoteFetch<T>(url: string, init?: RequestInit): Promise<T> {
     headers["X-Porchlight-Admin-Key"] = adminKey;
   }
 
-  const res = await fetch(url, {
+  const res = await fetch(buildApiUrl(url), {
     ...init,
     headers,
   });
