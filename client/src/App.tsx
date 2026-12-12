@@ -122,6 +122,7 @@ export function App() {
   const [signInOpen, setSignInOpen] = useState(false);
   const [firebaseSignedIn, setFirebaseSignedIn] = useState(false);
   const [needsLaunchAuth, setNeedsLaunchAuth] = useState(false);
+  const [demoModeEnabled, setDemoModeEnabled] = useState(true);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -165,8 +166,18 @@ export function App() {
   const refreshAll = useCallback(
     async (targetHid: number = hid) => {
       try {
+        const health = await api.getHealth();
+        if (health) {
+          setDemoModeEnabled(health.demoModeEnabled);
+          if (!health.demoModeEnabled && targetHid <= 7 && !firebaseSignedIn) {
+            setMe(null);
+            setNeedsLaunchAuth(true);
+            return;
+          }
+        }
         const meData = await api.getMe(targetHid);
         setMe(meData);
+        setDemoModeEnabled(meData.demoModeEnabled !== false);
         setNeedsLaunchAuth(false);
         const [feedData, plansData, bSp, fSp, pSp] = await Promise.all([
           api.getFeed(targetHid),
@@ -204,7 +215,7 @@ export function App() {
         }
       }
     },
-    [hid, pushToast]
+    [hid, firebaseSignedIn, pushToast]
   );
 
   // Automatically restore real multi-device Firebase parent sessions on load
@@ -347,7 +358,7 @@ export function App() {
 
         <div className="card stack-sm">
           <span className="ad-label">
-            {me?.demoModeEnabled === false ? "Family account access" : "Live prototype controls"}
+            {!demoModeEnabled ? "Family account access" : "Live prototype controls"}
           </span>
           <div className="stack-xs">
             <button
@@ -383,7 +394,7 @@ export function App() {
                 Sign out
               </button>
             )}
-            {me && me.demoModeEnabled !== false && (
+            {me && demoModeEnabled && (
               <button
                 type="button"
                 className="btn btn-outline btn-sm btn-full"
@@ -393,7 +404,7 @@ export function App() {
               </button>
             )}
           </div>
-          {me?.demoModeEnabled !== false && (
+          {demoModeEnabled && (
             <>
               <div className="divider" />
               <div className="stack-xs" style={{ fontSize: 12.5 }}>
