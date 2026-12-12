@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Minus, Plus, ShieldCheck, AlertTriangle, CheckCircle2, Lock } from "lucide-react";
+import { Minus, Plus, ShieldCheck, AlertTriangle, CheckCircle2, Lock, Smartphone, Mail } from "lucide-react";
 import {
   ACTIVITIES,
   DUBLIN_PUBLIC_SPOTS,
@@ -12,6 +12,13 @@ import {
   type WhereMode,
 } from "@shared/schema";
 import { clock, dayGroupLabel, formatKidNames, shortDayLabel } from "@/lib/format";
+import {
+  authenticateFirebaseEmail,
+  confirmFirebasePhoneOtp,
+  isFirebaseConfigured,
+  isPhoneAuthPreferred,
+  sendFirebasePhoneOtp,
+} from "@/lib/firebase";
 import { Sheet } from "./Primitives";
 
 // Generate 30-min slots 7:00 AM -> 8:00 PM
@@ -814,18 +821,26 @@ export function SafetyReportModal({
 export function OnboardingModal({
   open,
   prefillCode,
+  prefillPhone,
+  prefillEmail,
+  prefillFirebaseUid,
   onClose,
   onOpenLegal,
   onComplete,
 }: {
   open: boolean;
   prefillCode?: string;
+  prefillPhone?: string;
+  prefillEmail?: string;
+  prefillFirebaseUid?: string;
   onClose: () => void;
   onOpenLegal: () => void;
   onComplete: (payload: {
     isAdult18Plus: true;
     acceptedTos: true;
     phone: string;
+    email?: string;
+    firebaseUid?: string;
     householdName: string;
     parentName: string;
     neighborhood: string;
@@ -836,12 +851,19 @@ export function OnboardingModal({
     joinCode: string;
   }) => Promise<void>;
 }) {
+  const firebaseLive = isFirebaseConfigured();
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [ageStatus, setAgeStatus] = useState<"unknown" | "adult" | "under18">("unknown");
   const [acceptedTos, setAcceptedTos] = useState(false);
+  const [authTab, setAuthTab] = useState<"phone" | "email">(() => (isPhoneAuthPreferred() ? "phone" : "email"));
   const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [otpSent, setOtpSent] = useState(false);
   const [otp, setOtp] = useState("");
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [verifiedUid, setVerifiedUid] = useState<string | null>(null);
   const [householdName, setHouseholdName] = useState("");
   const [parentName, setParentName] = useState("");
   const [neighborhood, setNeighborhood] = useState("");
@@ -859,14 +881,23 @@ export function OnboardingModal({
       setStep(1);
       setAgeStatus("unknown");
       setAcceptedTos(false);
+      setAuthTab(isPhoneAuthPreferred() ? "phone" : "email");
+      setPhone(prefillPhone || "");
+      setEmail(prefillEmail || "");
+      setPassword("");
       setOtpSent(false);
       setOtp("");
+      setAuthError(null);
+      setVerifiedUid(prefillFirebaseUid || null);
       setJoinCode(prefillCode || "");
     }
-  }, [open, prefillCode]);
+  }, [open, prefillCode, prefillPhone, prefillEmail, prefillFirebaseUid]);
 
   const phoneDigits = phone.replace(/\D/g, "");
-  const canStep2 = ageStatus === "adult" && acceptedTos && phoneDigits.length >= 10 && otp.trim().length === 6;
+  const isVerifiedForStep1 = firebaseLive
+    ? Boolean(verifiedUid) && phoneDigits.length >= 10
+    : phoneDigits.length >= 10 && otp.trim().length === 6;
+  const canStep2 = ageStatus === "adult" && acceptedTos && isVerifiedForStep1;
   const canStep3 =
     householdName.trim().length >= 2 &&
     parentName.trim().length >= 2 &&
@@ -896,6 +927,8 @@ export function OnboardingModal({
         </div>
       ) : step === 1 ? (
         <div className="stack-md">
+          <div id="porchlight-recaptcha-onboard" />
+
           <div className="field">
             <span className="field-label">1. Confirm you are an adult parent/guardian (18+)</span>
             <div className="grid-2">
@@ -943,39 +976,180 @@ export function OnboardingModal({
           </label>
 
           <div className="field">
-            <span className="field-label">2. Level 1 Phone Verification</span>
-            <div className="row">
-              <input
-                className="input"
-                type="tel"
-                placeholder="(614) 555-0199"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-              />
-              <button
-                type="button"
-                className="btn btn-outline"
-                disabled={phoneDigits.length < 10}
-                onClick={() => {
-                  setOtpSent(true);
-                  setOtp("430170");
-                }}
-              >
-                {otpSent ? "Sent" : "Send code"}
-              </button>
-            </div>
-            {otpSent && (
+            <span className="field-label">
+              2. Level 1 Parent Verification {firebaseLive ? "(Live Firebase Auth)" : "(Prototype Mode)"}
+            </span>
+
+            {firebaseLive && !verifiedUid && (
+              <div className="segmented" style={{ marginBottom: 8 }}>
+                <button
+                  type="button"
+                  className={`segmented-btn ${authTab === "phone" ? "active" : ""}`}
+                  onClick={() => {
+                    setAuthTab("phone");
+                    setAuthError(null);
+                  }}
+                >
+                  <Smartphone size={14} style={{ marginRight: 5 }} />
+                  Phone SMS OTP
+                </button>
+                <button
+                  type="button"
+                  className={`segmented-btn ${authTab === "email" ? "active" : ""}`}
+                  onClick={() => {
+                    setAuthTab("email");
+                    setAuthError(null);
+                  }}
+                >
+                  <Mail size={14} style={{ marginRight: 5 }} />
+                  Email ($0 Spark)
+                </button>
+              </div>
+            )}
+
+            {verifiedUid ? (
+              <div className="card-subtle stack-xs" style={{ background: "var(--live-soft)" }}>
+                <div className="row" style={{ gap: 6, color: "var(--live)" }}>
+                  <CheckCircle2 size={16} />
+                  <strong>Parent identity verified</strong>
+                </div>
+                {phoneDigits.length < 10 && (
+                  <label className="field">
+                    <span className="field-label">Parent mobile number (10 digits, for household record)</span>
+                    <input
+                      className="input"
+                      type="tel"
+                      placeholder="(614) 555-0199"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                    />
+                  </label>
+                )}
+              </div>
+            ) : !firebaseLive || authTab === "phone" ? (
+              <>
+                <div className="row">
+                  <input
+                    className="input"
+                    type="tel"
+                    placeholder="(614) 555-0199"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    disabled={phoneDigits.length < 10 || authBusy}
+                    onClick={async () => {
+                      setAuthError(null);
+                      if (!firebaseLive) {
+                        setOtpSent(true);
+                        setOtp("430170");
+                        return;
+                      }
+                      setAuthBusy(true);
+                      try {
+                        await sendFirebasePhoneOtp(phone, "porchlight-recaptcha-onboard");
+                        setOtpSent(true);
+                      } catch (err) {
+                        setAuthError(err instanceof Error ? err.message : "Could not send code.");
+                      } finally {
+                        setAuthBusy(false);
+                      }
+                    }}
+                  >
+                    {authBusy ? "Sending…" : otpSent ? "Resend" : "Send code"}
+                  </button>
+                </div>
+                {otpSent && (
+                  <div className="stack-xs" style={{ marginTop: 6 }}>
+                    <div className="row">
+                      <input
+                        className="input"
+                        placeholder="Enter 6-digit code"
+                        maxLength={6}
+                        value={otp}
+                        onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))}
+                      />
+                      {firebaseLive && (
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          disabled={otp.trim().length !== 6 || authBusy}
+                          onClick={async () => {
+                            setAuthError(null);
+                            setAuthBusy(true);
+                            try {
+                              const res = await confirmFirebasePhoneOtp(otp);
+                              setVerifiedUid(res.uid);
+                              if (res.phoneNumber) setPhone(res.phoneNumber);
+                            } catch (err) {
+                              setAuthError(err instanceof Error ? err.message : "Invalid verification code.");
+                            } finally {
+                              setAuthBusy(false);
+                            }
+                          }}
+                        >
+                          {authBusy ? "Checking…" : "Verify"}
+                        </button>
+                      )}
+                    </div>
+                    {!firebaseLive && (
+                      <span className="muted" style={{ fontSize: 12 }}>
+                        Prototype verification code pre-filled: <strong>430170</strong> (no SMS charges in prototype mode).
+                      </span>
+                    )}
+                  </div>
+                )}
+              </>
+            ) : (
               <div className="stack-xs">
                 <input
                   className="input"
-                  placeholder="Enter 6-digit code"
-                  maxLength={6}
-                  value={otp}
-                  onChange={(e) => setOtp(e.target.value)}
+                  type="tel"
+                  placeholder="Parent phone: (614) 555-0199"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
                 />
-                <span className="muted" style={{ fontSize: 12 }}>
-                  Prototype verification code pre-filled: <strong>430170</strong> (no SMS charges in prototype mode).
-                </span>
+                <input
+                  className="input"
+                  type="email"
+                  placeholder="parent@example.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                />
+                <input
+                  className="input"
+                  type="password"
+                  placeholder="Create password (6+ characters)"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  disabled={phoneDigits.length < 10 || !email.includes("@") || password.length < 6 || authBusy}
+                  onClick={async () => {
+                    setAuthError(null);
+                    setAuthBusy(true);
+                    try {
+                      const res = await authenticateFirebaseEmail(email, password, "signup");
+                      setVerifiedUid(res.uid);
+                    } catch (err) {
+                      setAuthError(err instanceof Error ? err.message : "Could not verify email account.");
+                    } finally {
+                      setAuthBusy(false);
+                    }
+                  }}
+                >
+                  {authBusy ? "Creating secure login…" : "Verify & continue with Email"}
+                </button>
+              </div>
+            )}
+
+            {authError && (
+              <div className="meta-chip danger" style={{ borderRadius: 10, padding: "8px 10px", marginTop: 6 }}>
+                {authError}
               </div>
             )}
           </div>
@@ -1124,6 +1298,8 @@ export function OnboardingModal({
                     isAdult18Plus: true,
                     acceptedTos: true,
                     phone,
+                    email: email.trim() || undefined,
+                    firebaseUid: verifiedUid || undefined,
                     householdName,
                     parentName,
                     neighborhood,
@@ -1148,6 +1324,197 @@ export function OnboardingModal({
           </div>
         </div>
       )}
+    </Sheet>
+  );
+}
+
+/**
+ * Multi-Device Returning Parent Sign-In (Firebase Phone OTP or Spark $0 Email)
+ */
+export function SignInModal({
+  open,
+  onClose,
+  onAuthenticated,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onAuthenticated: (info: { uid: string; phoneNumber: string | null; email: string | null }) => Promise<void>;
+}) {
+  const firebaseLive = isFirebaseConfigured();
+  const [tab, setTab] = useState<"phone" | "email">(() => (isPhoneAuthPreferred() ? "phone" : "email"));
+  const [phone, setPhone] = useState("");
+  const [otpSent, setOtpSent] = useState(false);
+  const [otp, setOtp] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (open) {
+      setOtpSent(false);
+      setOtp("");
+      setError(null);
+      setTab(isPhoneAuthPreferred() ? "phone" : "email");
+    }
+  }, [open]);
+
+  const phoneDigits = phone.replace(/\D/g, "");
+
+  return (
+    <Sheet
+      open={open}
+      onClose={onClose}
+      title="Sign in on this device"
+      subtitle="Access your family's live circles, porch light, and confirmed plans from any phone or computer."
+    >
+      <div className="stack-md">
+        <div id="porchlight-recaptcha-signin" />
+
+        {!firebaseLive ? (
+          <div className="card-subtle stack-xs">
+            <strong>Live Firebase Auth not connected yet</strong>
+            <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+              Configure <code>VITE_FIREBASE_*</code> and <code>FIREBASE_PROJECT_ID</code> in Cloudflare Pages to enable
+              live multi-device Phone OTP and Email sign-in for Dublin 43017 families.
+            </p>
+          </div>
+        ) : (
+          <>
+            <div className="segmented">
+              <button
+                type="button"
+                className={`segmented-btn ${tab === "phone" ? "active" : ""}`}
+                onClick={() => {
+                  setTab("phone");
+                  setError(null);
+                }}
+              >
+                <Smartphone size={14} style={{ marginRight: 5 }} />
+                Phone OTP
+              </button>
+              <button
+                type="button"
+                className={`segmented-btn ${tab === "email" ? "active" : ""}`}
+                onClick={() => {
+                  setTab("email");
+                  setError(null);
+                }}
+              >
+                <Mail size={14} style={{ marginRight: 5 }} />
+                Email
+              </button>
+            </div>
+
+            {tab === "phone" ? (
+              <div className="stack-sm">
+                <div className="row">
+                  <input
+                    className="input"
+                    type="tel"
+                    placeholder="(614) 555-0199"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    disabled={phoneDigits.length < 10 || busy}
+                    onClick={async () => {
+                      setError(null);
+                      setBusy(true);
+                      try {
+                        await sendFirebasePhoneOtp(phone, "porchlight-recaptcha-signin");
+                        setOtpSent(true);
+                      } catch (err) {
+                        setError(err instanceof Error ? err.message : "Could not send SMS code.");
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                  >
+                    {busy ? "Sending…" : otpSent ? "Resend" : "Send code"}
+                  </button>
+                </div>
+                {otpSent && (
+                  <>
+                    <input
+                      className="input"
+                      placeholder="Enter 6-digit SMS code"
+                      maxLength={6}
+                      value={otp}
+                      onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-full"
+                      disabled={otp.trim().length !== 6 || busy}
+                      onClick={async () => {
+                        setError(null);
+                        setBusy(true);
+                        try {
+                          const res = await confirmFirebasePhoneOtp(otp);
+                          await onAuthenticated(res);
+                          onClose();
+                        } catch (err) {
+                          setError(err instanceof Error ? err.message : "Invalid code.");
+                        } finally {
+                          setBusy(false);
+                        }
+                      }}
+                    >
+                      {busy ? "Signing in…" : "Verify & sign in"}
+                    </button>
+                  </>
+                )}
+              </div>
+            ) : (
+              <div className="stack-sm">
+                <input
+                  className="input"
+                  type="email"
+                  placeholder="parent@example.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                />
+                <input
+                  className="input"
+                  type="password"
+                  placeholder="Password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="btn btn-primary btn-full"
+                  disabled={!email.includes("@") || password.length < 6 || busy}
+                  onClick={async () => {
+                    setError(null);
+                    setBusy(true);
+                    try {
+                      const res = await authenticateFirebaseEmail(email, password, "signin");
+                      await onAuthenticated(res);
+                      onClose();
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : "Sign in failed.");
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  {busy ? "Signing in…" : "Sign in with Email"}
+                </button>
+              </div>
+            )}
+
+            {error && (
+              <div className="meta-chip danger" style={{ borderRadius: 10, padding: "8px 10px" }}>
+                {error}
+              </div>
+            )}
+          </>
+        )}
+      </div>
     </Sheet>
   );
 }

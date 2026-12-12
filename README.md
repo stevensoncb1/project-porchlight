@@ -30,11 +30,17 @@ Run `npm test` to verify all six invariants (`tests/invariants.test.ts`):
 5. **INV-05 · Two-Way Block** — Atomically cancels pending plans, silently hides mutual visibility, and rejects requests with `403`.
 6. **INV-06 · Child-Data Ad Firewall** — Sponsor endpoints read only 5-digit ZIP + placement + ad reports; zero child metadata ever leaks.
 
-## Development & Deployment
+## Architecture & Deployment ($0 Free-Tier Stack)
+
+- **Hosting & Serverless API:** Cloudflare Pages (`dist/` + `functions/api/[[path]].ts` + `public/_headers`), with parity adapters for local Express (`server/index.ts`) and Netlify Functions (`netlify/functions/api.mts`), plus static prototype fallback on GitHub Pages.
+- **Managed Postgres:** `@neondatabase/serverless` (`shared/pg-store.ts`) with optimistic versioned concurrency and live SQL inspection views (`v_households`, `v_sponsors`, `v_advertiser_leads`, `v_audit_logs`, `v_school_zone_density`).
+- **Parent Auth:** Firebase Auth (`client/src/lib/firebase.ts` + edge Web Crypto RS256 verification in `shared/firebase-verify.ts`) supporting Phone SMS OTP, Spark `$0` Email sign-in, and returning-parent multi-device session resolution (`POST /api/auth/session`).
+- **Launch Demo Controls:** Toggle sample Dublin 43017 demo families & sample sponsors on/off (`POST /api/admin/demo/mode`) or permanently purge all sample demo data (`POST /api/admin/demo/purge`) from `/#/admin` while preserving 100% of real families, real circles, real sponsors, and advertiser leads.
+- See `.env.example` for all production environment variables (never commit real secrets).
 
 ```bash
 npm install
-npm test          # Run all 6 mandatory security invariant tests
+npm test          # Run all 6 mandatory security invariants + Phase 3 auth/demo tests
 npm run build     # Type-check & build production bundle to dist/
 npm run dev       # Local Vite dev server
 npm start         # Local Express API + built SPA on http://localhost:4173

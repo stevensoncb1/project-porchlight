@@ -1,9 +1,24 @@
 import React, { useEffect, useState } from "react";
-import { ArrowLeft, CheckCircle2, Clock, Flag, Plus, ShieldAlert, ShieldCheck, Store } from "lucide-react";
+import {
+  ArrowLeft,
+  CheckCircle2,
+  Clock,
+  Database,
+  Eye,
+  EyeOff,
+  Flag,
+  KeyRound,
+  Plus,
+  RotateCcw,
+  ShieldAlert,
+  ShieldCheck,
+  Store,
+  Trash2,
+} from "lucide-react";
 import { AD_PLACEMENTS, type AdPlacement } from "@shared/schema";
-import { api } from "@/lib/api";
+import { api, getStoredAdminKey, setStoredAdminKey } from "@/lib/api";
 import { hoursSince } from "@/lib/format";
-import { PorchlightWordmark } from "@/components/Primitives";
+import { PorchlightWordmark, Sheet } from "@/components/Primitives";
 
 type AdminSnapshot = Awaited<ReturnType<typeof api.getAdminSnapshot>>;
 
@@ -31,6 +46,9 @@ export function AdminPage({
   const [website, setWebsite] = useState("https://projectporchlight.app/advertise");
   const [isFounding, setIsFounding] = useState(true);
   const [savingSponsor, setSavingSponsor] = useState(false);
+  const [demoBusy, setDemoBusy] = useState(false);
+  const [purgeConfirmOpen, setPurgeConfirmOpen] = useState(false);
+  const [adminKey, setAdminKey] = useState(() => getStoredAdminKey());
 
   const load = async () => {
     const data = await api.getAdminSnapshot();
@@ -76,6 +94,134 @@ export function AdminPage({
 
         {snap && (
           <>
+            {/* Launch Readiness, Live Backend Status & Sample Demo Controls */}
+            <section className="card stack-sm">
+              <div className="row-between" style={{ flexWrap: "wrap", gap: 8 }}>
+                <div className="row" style={{ gap: 8 }}>
+                  <Database size={17} style={{ color: "var(--primary)" }} />
+                  <h2 className="section-title">Launch Readiness &amp; Sample Demo Controls</h2>
+                </div>
+                <div className="chip-row">
+                  <span className={`meta-chip ${snap.runtime?.storage === "postgres" ? "live" : ""}`}>
+                    Storage:{" "}
+                    {snap.runtime?.storage === "postgres"
+                      ? "Managed Postgres"
+                      : snap.runtime?.storage === "netlify_blobs"
+                      ? "Netlify Blobs"
+                      : snap.runtime?.storage === "local_json"
+                      ? "Local JSON"
+                      : "Browser Prototype"}
+                  </span>
+                  <span className={`meta-chip ${snap.runtime?.authMode === "firebase" ? "live" : ""}`}>
+                    Auth: {snap.runtime?.authMode === "firebase" ? "Firebase Live" : "Prototype OTP"}
+                  </span>
+                  <span
+                    className={`meta-chip ${
+                      !snap.demoState.hasDemoRecords
+                        ? "live"
+                        : snap.demoState.demoModeEnabled
+                        ? "amber"
+                        : ""
+                    }`}
+                  >
+                    {!snap.demoState.hasDemoRecords
+                      ? "Demo Purged · Launch Ready"
+                      : snap.demoState.demoModeEnabled
+                      ? `Demo Visible (${snap.demoState.demoHouseholdsCount} families · ${snap.demoState.demoSponsorsCount} sample ads)`
+                      : `Demo Hidden (${snap.demoState.demoHouseholdsCount} parked)`}
+                  </span>
+                </div>
+              </div>
+
+              <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+                Toggle Dublin 43017 sample families &amp; sample sponsor ads on/off at any time, or permanently purge
+                all sample demo records before inviting real families—100% of real parent accounts (
+                <strong>{snap.demoState.realHouseholdsCount}</strong>), real sponsors (
+                <strong>{snap.demoState.realSponsorsCount}</strong>), and advertiser leads are preserved.
+              </p>
+
+              {snap.runtime?.adminKeyRequired && (
+                <div className="row" style={{ gap: 8 }}>
+                  <KeyRound size={15} className="muted" />
+                  <input
+                    className="input"
+                    type="password"
+                    placeholder="Enter founder ADMIN_SECRET to unlock admin mutations"
+                    value={adminKey}
+                    onChange={(e) => {
+                      setAdminKey(e.target.value);
+                      setStoredAdminKey(e.target.value);
+                    }}
+                  />
+                </div>
+              )}
+
+              <div className="chip-row">
+                {snap.demoState.hasDemoRecords && (
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    disabled={demoBusy}
+                    onClick={async () => {
+                      setDemoBusy(true);
+                      try {
+                        const next = !snap.demoState.demoModeEnabled;
+                        await api.setDemoMode(next);
+                        onToast(
+                          next
+                            ? "Sample demo neighborhood & demo ads are now visible."
+                            : "Sample demo data hidden cleanly (real families & sponsors remain active)."
+                        );
+                        await load();
+                        await onMutated();
+                      } catch (err) {
+                        onToast(err instanceof Error ? err.message : "Could not toggle demo mode", "error");
+                      } finally {
+                        setDemoBusy(false);
+                      }
+                    }}
+                  >
+                    {snap.demoState.demoModeEnabled ? <EyeOff size={15} /> : <Eye size={15} />}
+                    {snap.demoState.demoModeEnabled ? "Hide sample demo data" : "Show sample demo data"}
+                  </button>
+                )}
+
+                {snap.demoState.hasDemoRecords && (
+                  <button
+                    type="button"
+                    className="btn btn-destructive-soft btn-sm"
+                    disabled={demoBusy}
+                    onClick={() => setPurgeConfirmOpen(true)}
+                  >
+                    <Trash2 size={15} />
+                    Purge all sample demo data
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  disabled={demoBusy}
+                  onClick={async () => {
+                    setDemoBusy(true);
+                    try {
+                      await api.resetDemo();
+                      onToast("Fresh Dublin 43017 demo neighborhood restored.");
+                      await load();
+                      await onMutated();
+                    } catch (err) {
+                      onToast(err instanceof Error ? err.message : "Reset failed", "error");
+                    } finally {
+                      setDemoBusy(false);
+                    }
+                  }}
+                >
+                  <RotateCcw size={15} />
+                  Restore demo seed (staging)
+                </button>
+              </div>
+            </section>
+
             {/* Live KPI Strip */}
             <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10 }}>
               <div className="card stack-xs">
@@ -468,6 +614,49 @@ export function AdminPage({
           </>
         )}
       </div>
+
+      <Sheet
+        open={purgeConfirmOpen}
+        onClose={() => setPurgeConfirmOpen(false)}
+        title="Purge all sample demo data?"
+        subtitle="Permanently removes demo families, demo circles, demo posts/plans/reports, and sample demo sponsors."
+      >
+        <div className="stack-md">
+          <p className="muted" style={{ margin: 0, fontSize: 13.5 }}>
+            This prepares Porchlight for live Dublin 43017 families: every real parent signup, real circle, real local
+            sponsor, and inbound advertiser lead stays untouched, and an immutable <code>DEMO_DATA_PURGED</code> entry
+            is written to <code>audit_logs</code>.
+          </p>
+          <div className="grid-2">
+            <button type="button" className="btn btn-outline" onClick={() => setPurgeConfirmOpen(false)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn btn-destructive"
+              disabled={demoBusy}
+              onClick={async () => {
+                setDemoBusy(true);
+                try {
+                  const res = await api.purgeDemoData();
+                  setPurgeConfirmOpen(false);
+                  onToast(
+                    `Purged ${res.purgedHouseholds} demo families, ${res.purgedCircles} demo circles & ${res.purgedSponsors} sample ads. Launch ready!`
+                  );
+                  await load();
+                  await onMutated();
+                } catch (err) {
+                  onToast(err instanceof Error ? err.message : "Purge failed", "error");
+                } finally {
+                  setDemoBusy(false);
+                }
+              }}
+            >
+              {demoBusy ? "Purging…" : "Yes, purge demo data"}
+            </button>
+          </div>
+        </div>
+      </Sheet>
     </div>
   );
 }

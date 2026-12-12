@@ -13,6 +13,8 @@ import {
   FileText,
   Sliders,
   Link2,
+  LogIn,
+  LogOut,
 } from "lucide-react";
 import { PorchlightError } from "@shared/engine";
 import {
@@ -25,6 +27,7 @@ import {
   type SponsorView,
 } from "@shared/schema";
 import { api } from "@/lib/api";
+import { isFirebaseConfigured, signOutFirebase, subscribeFirebaseAuth } from "@/lib/firebase";
 import { downloadTextFile } from "@/lib/format";
 import {
   HouseAvatar,
@@ -41,6 +44,7 @@ import {
   PostSheet,
   RespondSheet,
   SafetyReportModal,
+  SignInModal,
 } from "@/components/Sheets";
 import { NowPage } from "@/pages/NowPage";
 import { PlansPage } from "@/pages/PlansPage";
@@ -108,7 +112,16 @@ export function App() {
   const [whySponsor, setWhySponsor] = useState<SponsorView | null>(null);
   const [verifyModal, setVerifyModal] = useState<{ open: boolean; reason?: string }>({ open: false });
   const [reportTarget, setReportTarget] = useState<{ householdId: number; householdName: string } | null>(null);
-  const [onboarding, setOnboarding] = useState<{ open: boolean; prefillCode?: string }>({ open: false });
+  const [onboarding, setOnboarding] = useState<{
+    open: boolean;
+    prefillCode?: string;
+    prefillPhone?: string;
+    prefillEmail?: string;
+    prefillFirebaseUid?: string;
+  }>({ open: false });
+  const [signInOpen, setSignInOpen] = useState(false);
+  const [firebaseSignedIn, setFirebaseSignedIn] = useState(false);
+  const [needsLaunchAuth, setNeedsLaunchAuth] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -154,6 +167,7 @@ export function App() {
       try {
         const meData = await api.getMe(targetHid);
         setMe(meData);
+        setNeedsLaunchAuth(false);
         const [feedData, plansData, bSp, fSp, pSp] = await Promise.all([
           api.getFeed(targetHid),
           api.getPlans(targetHid),
@@ -168,7 +182,20 @@ export function App() {
         setPlansSponsors(pSp.sponsors);
         setNowMs(Date.now());
       } catch (err) {
-        // If active household was deleted, fall back to first available household
+        // When demo data is hidden or purged, cleanly show the real family sign-in / onboarding welcome view
+        if (
+          err instanceof PorchlightError &&
+          (err.code === "HOUSEHOLD_NOT_FOUND" || err.code === "DEMO_MODE_DISABLED" || err.code === "AUTH_REQUIRED")
+        ) {
+          if (targetHid !== 1) {
+            setHid(1);
+            localStorage.setItem("porchlight_active_hid", "1");
+            return;
+          }
+          setMe(null);
+          setNeedsLaunchAuth(true);
+          return;
+        }
         if (targetHid !== 1) {
           setHid(1);
           localStorage.setItem("porchlight_active_hid", "1");
@@ -179,6 +206,26 @@ export function App() {
     },
     [hid, pushToast]
   );
+
+  // Automatically restore real multi-device Firebase parent sessions on load
+  useEffect(() => {
+    return subscribeFirebaseAuth((user) => {
+      setFirebaseSignedIn(Boolean(user));
+      if (!user) return;
+      api
+        .resolveAuthSession()
+        .then((session) => {
+          if (session.household) {
+            setHid(session.household.id);
+            localStorage.setItem("porchlight_active_hid", String(session.household.id));
+            setNeedsLaunchAuth(false);
+          }
+        })
+        .catch(() => {
+          // keep current household if offline/static
+        });
+    });
+  }, []);
 
   useEffect(() => {
     refreshAll(hid);
@@ -299,7 +346,9 @@ export function App() {
         </div>
 
         <div className="card stack-sm">
-          <span className="ad-label">Live prototype controls</span>
+          <span className="ad-label">
+            {me?.demoModeEnabled === false ? "Family account access" : "Live prototype controls"}
+          </span>
           <div className="stack-xs">
             <button
               type="button"
@@ -309,42 +358,73 @@ export function App() {
               <UserPlus size={15} />
               Create your real 18+ family account
             </button>
-            <button
-              type="button"
-              className="btn btn-outline btn-sm btn-full"
-              onClick={() => setSwitcherOpen(true)}
-            >
-              Switch demo household ({me?.household.shortName || "Brooks"})
-            </button>
+            {isFirebaseConfigured() && !firebaseSignedIn && (
+              <button
+                type="button"
+                className="btn btn-outline btn-sm btn-full"
+                onClick={() => setSignInOpen(true)}
+              >
+                <LogIn size={15} />
+                Sign in on this device
+              </button>
+            )}
+            {firebaseSignedIn && (
+              <button
+                type="button"
+                className="btn btn-outline btn-sm btn-full"
+                onClick={async () => {
+                  await signOutFirebase();
+                  setFirebaseSignedIn(false);
+                  pushToast("Signed out on this device.");
+                  await refreshAll(1);
+                }}
+              >
+                <LogOut size={15} />
+                Sign out
+              </button>
+            )}
+            {me && me.demoModeEnabled !== false && (
+              <button
+                type="button"
+                className="btn btn-outline btn-sm btn-full"
+                onClick={() => setSwitcherOpen(true)}
+              >
+                Switch demo household ({me.household.shortName})
+              </button>
+            )}
           </div>
-          <div className="divider" />
-          <div className="stack-xs" style={{ fontSize: 12.5 }}>
-            <strong>Try the live safety invariants:</strong>
-            <button
-              type="button"
-              className="btn-ghost"
-              style={{ textAlign: "left", justifyContent: "flex-start", padding: "4px 8px" }}
-              onClick={() => switchHousehold(4)}
-            >
-              • Switch to <strong>Chen (School only)</strong> → 12-yr-old Jack stays hidden (INV-02)
-            </button>
-            <button
-              type="button"
-              className="btn-ghost"
-              style={{ textAlign: "left", justifyContent: "flex-start", padding: "4px 8px" }}
-              onClick={() => switchHousehold(6)}
-            >
-              • Switch to <strong>Bennett (Level 1)</strong> → Hosting triggers ID Gate (INV-04)
-            </button>
-            <button
-              type="button"
-              className="btn-ghost"
-              style={{ textAlign: "left", justifyContent: "flex-start", padding: "4px 8px" }}
-              onClick={() => switchHousehold(7)}
-            >
-              • Switch to <strong>Alvarez (Pending)</strong> → Sees 0 circle posts until approved (INV-01)
-            </button>
-          </div>
+          {me?.demoModeEnabled !== false && (
+            <>
+              <div className="divider" />
+              <div className="stack-xs" style={{ fontSize: 12.5 }}>
+                <strong>Try the live safety invariants:</strong>
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  style={{ textAlign: "left", justifyContent: "flex-start", padding: "4px 8px" }}
+                  onClick={() => switchHousehold(4)}
+                >
+                  • Switch to <strong>Chen (School only)</strong> → 12-yr-old Jack stays hidden (INV-02)
+                </button>
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  style={{ textAlign: "left", justifyContent: "flex-start", padding: "4px 8px" }}
+                  onClick={() => switchHousehold(6)}
+                >
+                  • Switch to <strong>Bennett (Level 1)</strong> → Hosting triggers ID Gate (INV-04)
+                </button>
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  style={{ textAlign: "left", justifyContent: "flex-start", padding: "4px 8px" }}
+                  onClick={() => switchHousehold(7)}
+                >
+                  • Switch to <strong>Alvarez (Pending)</strong> → Sees 0 circle posts until approved (INV-01)
+                </button>
+              </div>
+            </>
+          )}
         </div>
 
         <div className="card-subtle stack-xs">
@@ -401,7 +481,7 @@ export function App() {
 
         {/* Scrollable Screen Content */}
         <main className="phone-scroll" ref={scrollRef}>
-          {me?.household.isDemo && (
+          {me?.household.isDemo && me.demoModeEnabled !== false && (
             <div className="demo-strip">
               <span>Dublin 43017 Demo · Tap {me.household.shortName} to switch or create yours</span>
               <button
@@ -422,7 +502,38 @@ export function App() {
             </div>
           )}
 
-          {!me ? (
+          {needsLaunchAuth ? (
+            <div className="card stack-md" style={{ marginTop: 12 }}>
+              <div className="stack-xs">
+                <span className="ad-label">{UMBRELLA_BRAND} · Dublin, OH</span>
+                <h1 className="font-display" style={{ margin: 0, fontSize: 24, fontWeight: 600 }}>
+                  When the porch light is on, the kids can come over.
+                </h1>
+                <p className="muted" style={{ margin: 0, fontSize: 14 }}>
+                  Sample demo data is hidden for launch. Create your 18+ family account or sign in to access your
+                  private parent circles.
+                </p>
+              </div>
+              <div className="stack-xs">
+                <button
+                  type="button"
+                  className="btn btn-primary btn-full"
+                  onClick={() => setOnboarding({ open: true })}
+                >
+                  <UserPlus size={16} />
+                  Create your 18+ family account
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-outline btn-full"
+                  onClick={() => setSignInOpen(true)}
+                >
+                  <LogIn size={16} />
+                  Sign in on this device
+                </button>
+              </div>
+            </div>
+          ) : !me ? (
             <div className="card">Loading Porchlight…</div>
           ) : route.page === "now" ? (
             <NowPage
@@ -851,6 +962,20 @@ export function App() {
                 Create your own 18+ family account
               </button>
 
+              {isFirebaseConfigured() && (
+                <button
+                  type="button"
+                  className="btn btn-outline btn-full"
+                  onClick={() => {
+                    setSwitcherOpen(false);
+                    setSignInOpen(true);
+                  }}
+                >
+                  <LogIn size={16} />
+                  Sign in (existing family)
+                </button>
+              )}
+
               <div className="stack-xs">
                 <span className="ad-label">Demo neighborhood households</span>
                 {me.allDemoHouseholds.map((h) => {
@@ -943,6 +1068,9 @@ export function App() {
       <OnboardingModal
         open={onboarding.open}
         prefillCode={onboarding.prefillCode}
+        prefillPhone={onboarding.prefillPhone}
+        prefillEmail={onboarding.prefillEmail}
+        prefillFirebaseUid={onboarding.prefillFirebaseUid}
         onClose={() => setOnboarding({ open: false })}
         onOpenLegal={() => navigate("/legal")}
         onComplete={async (payload) => {
@@ -958,6 +1086,28 @@ export function App() {
           } catch (err) {
             handleApiError(err);
             throw err;
+          }
+        }}
+      />
+
+      <SignInModal
+        open={signInOpen}
+        onClose={() => setSignInOpen(false)}
+        onAuthenticated={async (info) => {
+          setFirebaseSignedIn(true);
+          const session = await api.resolveAuthSession();
+          if (session.household) {
+            switchHousehold(session.household.id);
+            await refreshAll(session.household.id);
+            pushToast(`Welcome back, ${session.household.parentFirstName}!`);
+          } else {
+            setOnboarding({
+              open: true,
+              prefillPhone: info.phoneNumber || undefined,
+              prefillEmail: info.email || undefined,
+              prefillFirebaseUid: info.uid,
+            });
+            pushToast("Verified! Finish setting up your family household.");
           }
         }}
       />

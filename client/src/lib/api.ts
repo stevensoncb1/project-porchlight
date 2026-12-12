@@ -16,15 +16,19 @@ import {
   getMe,
   getPlans,
   getSponsorsForPlacement,
+  hasDemoData,
   inviteCoParent,
+  isDemoVisible,
   joinCircleByCode,
   leaveCircle,
   onboardHousehold,
   PorchlightError,
   previewCircleByCode,
+  purgeDemoData,
   reportSponsorAd,
   resolveCircleMember,
   resolveSafetyReport,
+  setDemoMode,
   submitAdvertiserLead,
   submitSafetyReport,
   toggleSaveOffer,
@@ -33,8 +37,53 @@ import {
   updatePlan,
 } from "@shared/engine";
 import type { AdPlacement, PorchlightDB } from "@shared/schema";
+import { getFirebaseIdToken, isFirebaseConfigured } from "./firebase";
 
 const LS_KEY = "porchlight_live_db_v1";
+const ADMIN_KEY_STORAGE = "porchlight_admin_key";
+
+export interface HealthInfo {
+  status: string;
+  app: string;
+  umbrella: string;
+  storage: "postgres" | "local_json" | "netlify_blobs" | "browser_local";
+  authMode: "firebase" | "prototype";
+  demoModeEnabled: boolean;
+  hasDemoRecords: boolean;
+  realHouseholdsCount: number;
+}
+
+export interface AuthSessionResponse {
+  authMode: "firebase" | "prototype";
+  authenticated: boolean;
+  needsOnboarding: boolean;
+  firebaseUid?: string;
+  phoneE164?: string | null;
+  email?: string | null;
+  household: {
+    id: number;
+    name: string;
+    shortName: string;
+    parentFirstName: string;
+  } | null;
+}
+
+export function setStoredAdminKey(key: string) {
+  try {
+    if (key.trim()) sessionStorage.setItem(ADMIN_KEY_STORAGE, key.trim());
+    else sessionStorage.removeItem(ADMIN_KEY_STORAGE);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function getStoredAdminKey(): string {
+  try {
+    return sessionStorage.getItem(ADMIN_KEY_STORAGE) || "";
+  } catch {
+    return "";
+  }
+}
 
 function loadLocalDB(): PorchlightDB {
   try {
@@ -42,6 +91,7 @@ function loadLocalDB(): PorchlightDB {
     if (raw) {
       const parsed = JSON.parse(raw) as PorchlightDB;
       if (parsed && Array.isArray(parsed.households) && parsed.nextIds) {
+        if (parsed.demoModeEnabled === undefined) parsed.demoModeEnabled = true;
         return parsed;
       }
     }
@@ -62,6 +112,7 @@ function saveLocalDB(db: PorchlightDB) {
 }
 
 let remoteAvailable: boolean | null = null;
+let lastHealth: HealthInfo | null = null;
 
 async function checkRemote(): Promise<boolean> {
   if (remoteAvailable !== null) return remoteAvailable;
@@ -73,6 +124,7 @@ async function checkRemote(): Promise<boolean> {
         const data = await res.json();
         if (data?.app === "porchlight") {
           remoteAvailable = true;
+          lastHealth = data as HealthInfo;
           return true;
         }
       }
@@ -85,12 +137,26 @@ async function checkRemote(): Promise<boolean> {
 }
 
 async function remoteFetch<T>(url: string, init?: RequestInit): Promise<T> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...(init?.headers ? (init.headers as Record<string, string>) : {}),
+  };
+
+  if (isFirebaseConfigured()) {
+    const token = await getFirebaseIdToken();
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+  }
+
+  const adminKey = getStoredAdminKey();
+  if (adminKey && (url.startsWith("/api/admin") || url === "/api/demo/reset")) {
+    headers["X-Porchlight-Admin-Key"] = adminKey;
+  }
+
   const res = await fetch(url, {
     ...init,
-    headers: {
-      "Content-Type": "application/json",
-      ...(init?.headers || {}),
-    },
+    headers,
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
@@ -108,15 +174,69 @@ function runLocal<T>(fn: (db: PorchlightDB) => T, mutate: boolean = false): T {
 
 /**
  * Unified Porchlight API Client.
- * Uses the live Express / Netlify Functions API when hosted with a backend,
- * and seamlessly executes the exact same server-invariant engine locally on static hosts (GitHub Pages).
+ * Uses Cloudflare Pages Functions + Neon/Supabase Postgres (or Express / Netlify Functions)
+ * when hosted with a backend, attaches Firebase Auth Bearer tokens automatically,
+ * and seamlessly executes the exact same invariant engine locally on static hosts.
  */
 export const api = {
+  async getHealth(): Promise<HealthInfo> {
+    if (await checkRemote()) {
+      const fresh = await remoteFetch<HealthInfo>("/api/health");
+      lastHealth = fresh;
+      return fresh;
+    }
+    return runLocal((db) => ({
+      status: "ok",
+      app: "porchlight",
+      umbrella: "I Believe in You",
+      storage: "browser_local",
+      authMode: isFirebaseConfigured() ? "firebase" : "prototype",
+      demoModeEnabled: isDemoVisible(db),
+      hasDemoRecords: hasDemoData(db),
+      realHouseholdsCount: db.households.filter((h) => !h.isDemo && !h.isBanned).length,
+    }));
+  },
+
+  getCachedHealth(): HealthInfo | null {
+    return lastHealth;
+  },
+
+  async resolveAuthSession(): Promise<AuthSessionResponse> {
+    if (await checkRemote()) {
+      return remoteFetch<AuthSessionResponse>("/api/auth/session", { method: "POST" });
+    }
+    return {
+      authMode: "prototype",
+      authenticated: false,
+      needsOnboarding: true,
+      household: null,
+    };
+  },
+
   async resetDemo() {
-    if (await checkRemote()) return remoteFetch("/api/demo/reset", { method: "POST" });
+    if (await checkRemote()) return remoteFetch<{ reset: boolean; demoModeEnabled: boolean }>("/api/demo/reset", { method: "POST" });
     const fresh = createSeedDB();
     saveLocalDB(fresh);
-    return { reset: true };
+    return { reset: true, demoModeEnabled: true };
+  },
+
+  async setDemoMode(enabled: boolean) {
+    if (await checkRemote()) {
+      return remoteFetch<ReturnType<typeof setDemoMode>>("/api/admin/demo/mode", {
+        method: "POST",
+        body: JSON.stringify({ enabled }),
+      });
+    }
+    return runLocal((db) => setDemoMode(db, enabled), true);
+  },
+
+  async purgeDemoData() {
+    if (await checkRemote()) {
+      return remoteFetch<ReturnType<typeof purgeDemoData>>("/api/admin/demo/purge", {
+        method: "POST",
+      });
+    }
+    return runLocal((db) => purgeDemoData(db), true);
   },
 
   async getMe(hid: number) {
@@ -339,8 +459,21 @@ export const api = {
   },
 
   async getAdminSnapshot() {
-    if (await checkRemote()) return remoteFetch<ReturnType<typeof getAdminSnapshot>>("/api/admin/snapshot");
-    return runLocal((db) => getAdminSnapshot(db));
+    if (await checkRemote()) {
+      return remoteFetch<
+        ReturnType<typeof getAdminSnapshot> & {
+          runtime?: { storage: string; authMode: string; adminKeyRequired: boolean };
+        }
+      >("/api/admin/snapshot");
+    }
+    return runLocal((db) => ({
+      ...getAdminSnapshot(db),
+      runtime: {
+        storage: "browser_local",
+        authMode: isFirebaseConfigured() ? "firebase" : "prototype",
+        adminKeyRequired: false,
+      },
+    }));
   },
 
   async resolveSafetyReport(reportId: number, action: "warned" | "suspended" | "banned" | "dismissed") {

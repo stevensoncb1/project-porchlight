@@ -26,6 +26,7 @@ export function createSeedDB(nowMs: number = Date.now()): PorchlightDB {
   const earlierIso = offsetIso(-180, nowMs);
 
   return {
+    demoModeEnabled: true,
     nextIds: {
       household: 8,
       kid: 15,

@@ -142,6 +142,8 @@ export interface Household {
   parentName: string; // e.g. "Jordan Brooks"
   parentFirstName: string; // e.g. "Jordan"
   phoneE164: string;
+  email?: string;
+  firebaseUid?: string;
   neighborhood: string;
   zipCode: string;
   schoolZone?: string;
@@ -310,6 +312,7 @@ export interface AuditLog {
 }
 
 export interface PorchlightDB {
+  demoModeEnabled?: boolean;
   nextIds: {
     household: number;
     kid: number;
@@ -537,6 +540,8 @@ export const onboardingHouseholdSchema = z.object({
   isAdult18Plus: z.literal(true, { errorMap: () => ({ message: "Porchlight is for adults 18 and older only." }) }),
   acceptedTos: z.literal(true, { errorMap: () => ({ message: "Please accept the Terms, Privacy Policy & Liability Release." }) }),
   phone: z.string().trim().min(10, "Enter a valid 10-digit US phone number").max(20),
+  email: z.string().trim().email("Enter a valid email address").optional().or(z.literal("")),
+  firebaseUid: z.string().trim().max(128).optional(),
   householdName: z.string().trim().min(2).max(60),
   parentName: z.string().trim().min(2).max(50),
   neighborhood: z.string().trim().min(2).max(50),

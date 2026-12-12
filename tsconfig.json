@@ -16,5 +16,5 @@
       "@/*": ["client/src/*"]
     }
   },
-  "include": ["client/src", "shared", "server", "tests", "vite.config.ts"]
+  "include": ["client/src", "shared", "server", "functions", "tests", "vite.config.ts"]
 }

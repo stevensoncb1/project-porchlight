@@ -58,6 +58,117 @@ function getHouseholdOrThrow(db: PorchlightDB, hid: number): Household {
   return h;
 }
 
+export interface VerifiedAuthIdentity {
+  uid: string;
+  phoneNumber?: string;
+  email?: string;
+}
+
+export function normalizePhoneE164(raw: string): string {
+  const digits = raw.replace(/\D/g, "");
+  if (!digits) return "";
+  return digits.length === 10 ? `+1${digits}` : `+${digits}`;
+}
+
+export function isDemoVisible(db: PorchlightDB): boolean {
+  return db.demoModeEnabled !== false;
+}
+
+export function hasDemoData(db: PorchlightDB): boolean {
+  return db.households.some((h) => h.isDemo) || db.sponsors.some((s) => s.isSampleDemo);
+}
+
+/**
+ * Multi-device account resolution: finds a real household by verified Firebase UID,
+ * normalized E.164 phone number, or email, linking firebaseUid on first match.
+ */
+export function findHouseholdByAuth(
+  db: PorchlightDB,
+  auth: VerifiedAuthIdentity,
+  nowMs: number = Date.now()
+): Household | null {
+  const byUid = db.households.find((h) => !h.isBanned && h.firebaseUid === auth.uid);
+  if (byUid) return byUid;
+
+  const normPhone = auth.phoneNumber ? normalizePhoneE164(auth.phoneNumber) : "";
+  if (normPhone) {
+    const byPhone = db.households.find(
+      (h) => !h.isBanned && !h.isDemo && normalizePhoneE164(h.phoneE164) === normPhone
+    );
+    if (byPhone) {
+      byPhone.firebaseUid = auth.uid;
+      appendAudit(db, `household:${byPhone.id}`, "AUTH_DEVICE_LINKED", "household", String(byPhone.id), {
+        method: "phone",
+      }, nowMs);
+      return byPhone;
+    }
+  }
+
+  const normEmail = auth.email?.trim().toLowerCase();
+  if (normEmail) {
+    const byEmail = db.households.find(
+      (h) => !h.isBanned && !h.isDemo && h.email?.trim().toLowerCase() === normEmail
+    );
+    if (byEmail) {
+      byEmail.firebaseUid = auth.uid;
+      appendAudit(db, `household:${byEmail.id}`, "AUTH_DEVICE_LINKED", "household", String(byEmail.id), {
+        method: "email",
+      }, nowMs);
+      return byEmail;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Enforces server-side household ownership when Firebase Auth is configured.
+ * - Real households (isDemo === false) require a verified token matching firebaseUid or verified phone/email.
+ * - Demo households remain accessible for interactive evaluation ONLY while demoModeEnabled is true.
+ */
+export function authorizeHouseholdAccess(
+  db: PorchlightDB,
+  hid: number,
+  authUser: VerifiedAuthIdentity | null,
+  authEnforced: boolean
+): Household {
+  const target = getHouseholdOrThrow(db, hid);
+  if (!authEnforced) return target;
+
+  if (target.isDemo) {
+    if (!isDemoVisible(db)) {
+      throw new PorchlightError(403, "DEMO_MODE_DISABLED", "Sample demo neighborhood is currently hidden.");
+    }
+    return target;
+  }
+
+  if (!authUser) {
+    throw new PorchlightError(401, "AUTH_REQUIRED", "Sign in with your verified parent account to access this household.");
+  }
+
+  const uidMatch = Boolean(target.firebaseUid && target.firebaseUid === authUser.uid);
+  const phoneMatch = Boolean(
+    !target.firebaseUid &&
+      authUser.phoneNumber &&
+      normalizePhoneE164(target.phoneE164) === normalizePhoneE164(authUser.phoneNumber)
+  );
+  const emailMatch = Boolean(
+    !target.firebaseUid &&
+      authUser.email &&
+      target.email &&
+      target.email.trim().toLowerCase() === authUser.email.trim().toLowerCase()
+  );
+
+  if (!uidMatch && !phoneMatch && !emailMatch) {
+    throw new PorchlightError(403, "FORBIDDEN", "You can only access your own family household.");
+  }
+
+  if (!target.firebaseUid) {
+    target.firebaseUid = authUser.uid;
+  }
+  return target;
+}
+
 /**
  * INV-05 helper: Two-way block check.
  */
@@ -197,14 +308,18 @@ export function getMe(db: PorchlightDB, hid: number) {
       tosAcceptedAt: h.tosAcceptedAt,
       isBanned: h.isBanned,
       isDemo: h.isDemo,
+      hasFirebaseAuth: Boolean(h.firebaseUid),
+      email: h.email,
       coParents: h.coParents,
     },
     kids: myKids,
     circles,
     pendingJoins,
     savedOfferIds,
+    demoModeEnabled: isDemoVisible(db),
+    hasDemoRecords: hasDemoData(db),
     allDemoHouseholds: db.households
-      .filter((x) => !x.isBanned)
+      .filter((x) => !x.isBanned && (isDemoVisible(db) || !x.isDemo))
       .map((x) => ({
         id: x.id,
         name: x.name,
@@ -241,6 +356,7 @@ export function getFeed(db: PorchlightDB, viewerHid: number, nowMs: number = Dat
     if (!owner || owner.isBanned) continue;
 
     const isMine = a.householdId === viewerHid;
+    if (!isMine && !isDemoVisible(db) && owner.isDemo) continue;
 
     // INV-05: Two-way block suppression
     if (!isMine && isBlockedBetween(db, viewerHid, a.householdId)) continue;
@@ -925,7 +1041,8 @@ export function completeLevel3Verification(
 export function onboardHousehold(
   db: PorchlightDB,
   input: unknown,
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  verifiedAuth?: VerifiedAuthIdentity | null
 ) {
   const parsed = onboardingHouseholdSchema.safeParse(input);
   if (!parsed.success) {
@@ -933,8 +1050,18 @@ export function onboardHousehold(
   }
   const data = parsed.data;
   const nowIso = new Date(nowMs).toISOString();
-  const digits = data.phone.replace(/\D/g, "");
-  const phoneE164 = digits.length === 10 ? `+1${digits}` : `+${digits}`;
+  const phoneE164 = verifiedAuth?.phoneNumber
+    ? normalizePhoneE164(verifiedAuth.phoneNumber)
+    : normalizePhoneE164(data.phone);
+  const firebaseUid = verifiedAuth?.uid || data.firebaseUid || undefined;
+  const email = (verifiedAuth?.email || data.email || "").trim().toLowerCase() || undefined;
+
+  if (firebaseUid) {
+    const existing = db.households.find((h) => !h.isBanned && h.firebaseUid === firebaseUid);
+    if (existing) {
+      return { household: existing, joinResult: null };
+    }
+  }
 
   const parentFirstName = data.parentName.trim().split(/\s+/)[0] || data.parentName.trim();
   const shortName =
@@ -952,6 +1079,8 @@ export function onboardHousehold(
     parentName: data.parentName.trim(),
     parentFirstName,
     phoneE164,
+    email,
+    firebaseUid,
     neighborhood: data.neighborhood.trim(),
     zipCode: data.zipCode.trim(),
     schoolZone: data.schoolZone?.trim() || (data.zipCode === "43017" ? "Scottish Corners Elem" : undefined),
@@ -1047,9 +1176,11 @@ export function getSponsorsForPlacement(
   );
 
   // Direct ZIP-matched sponsors first (waterfall tier 1)
+  const allowDemoSponsors = isDemoVisible(db);
   const matching = db.sponsors.filter(
     (s) =>
       s.isActive &&
+      (allowDemoSponsors || !s.isSampleDemo) &&
       s.placement === placement &&
       s.zipCodes.includes(zipCode) &&
       !reportedIds.has(s.id)
@@ -1062,6 +1193,7 @@ export function getSponsorsForPlacement(
       : db.sponsors.filter(
           (s) =>
             s.isActive &&
+            (allowDemoSponsors || !s.isSampleDemo) &&
             s.zipCodes.includes(zipCode) &&
             !reportedIds.has(s.id) &&
             (placement === "banner" || placement === "feed" || placement === "plans")
@@ -1211,8 +1343,10 @@ export function deleteHouseholdAccount(db: PorchlightDB, hid: number, nowMs: num
  */
 export function getAdminSnapshot(db: PorchlightDB) {
   const schoolZones = new Map<string, { zone: string; verifiedLvl3: number; totalFamilies: number }>();
+  const includeDemoInZones = isDemoVisible(db);
   for (const h of db.households) {
     if (h.isBanned) continue;
+    if (!includeDemoInZones && h.isDemo) continue;
     const zone = h.schoolZone || `ZIP ${h.zipCode}`;
     const entry = schoolZones.get(zone) || { zone, verifiedLvl3: 0, totalFamilies: 0 };
     entry.totalFamilies += 1;
@@ -1220,16 +1354,31 @@ export function getAdminSnapshot(db: PorchlightDB) {
     schoolZones.set(zone, entry);
   }
 
+  const demoHouseholdsCount = db.households.filter((h) => h.isDemo).length;
+  const realHouseholdsCount = db.households.filter((h) => !h.isDemo && !h.isBanned).length;
+  const demoSponsorsCount = db.sponsors.filter((s) => s.isSampleDemo).length;
+  const realSponsorsCount = db.sponsors.filter((s) => !s.isSampleDemo).length;
+
   return {
+    demoState: {
+      demoModeEnabled: isDemoVisible(db),
+      hasDemoRecords: hasDemoData(db),
+      demoHouseholdsCount,
+      realHouseholdsCount,
+      demoSponsorsCount,
+      realSponsorsCount,
+    },
     metrics: {
-      totalHouseholds: db.households.filter((h) => !h.isBanned).length,
-      nonDemoHouseholds: db.households.filter((h) => !h.isBanned && !h.isDemo).length,
-      verifiedLvl3Households: db.households.filter((h) => !h.isBanned && h.verificationLevel >= 3).length,
+      totalHouseholds: db.households.filter((h) => !h.isBanned && (includeDemoInZones || !h.isDemo)).length,
+      nonDemoHouseholds: realHouseholdsCount,
+      verifiedLvl3Households: db.households.filter(
+        (h) => !h.isBanned && (includeDemoInZones || !h.isDemo) && h.verificationLevel >= 3
+      ).length,
       confirmedPlans: db.plans.filter((p) => p.status === "accepted").length,
       happenedConfirmedPlans: db.plans.filter((p) => p.happenedConfirmed === true).length,
       openSafetyReports: db.safetyReports.filter((r) => r.status === "open").length,
       openAdReports: db.adReports.filter((r) => r.status === "open").length,
-      activeSponsors: db.sponsors.filter((s) => s.isActive).length,
+      activeSponsors: db.sponsors.filter((s) => s.isActive && (includeDemoInZones || !s.isSampleDemo)).length,
       advertiserLeadsCount: db.advertiserLeads.length,
     },
     schoolZones: Array.from(schoolZones.values()),
@@ -1247,6 +1396,118 @@ export function getAdminSnapshot(db: PorchlightDB) {
     adProducts: db.adProducts,
     advertiserLeads: db.advertiserLeads,
     auditLogs: db.auditLogs.slice(0, 50),
+  };
+}
+
+/**
+ * Cleanly toggle sample demo neighborhood & sample sponsor visibility ON/OFF without data loss.
+ */
+export function setDemoMode(
+  db: PorchlightDB,
+  enabled: boolean,
+  adminActor: string = "admin:founder",
+  nowMs: number = Date.now()
+) {
+  db.demoModeEnabled = Boolean(enabled);
+  appendAudit(
+    db,
+    adminActor,
+    enabled ? "DEMO_MODE_ENABLED" : "DEMO_MODE_HIDDEN",
+    "system",
+    "demo_mode",
+    {
+      demoHouseholdsCount: db.households.filter((h) => h.isDemo).length,
+      demoSponsorsCount: db.sponsors.filter((s) => s.isSampleDemo).length,
+    },
+    nowMs
+  );
+  return {
+    demoModeEnabled: db.demoModeEnabled,
+    hasDemoRecords: hasDemoData(db),
+    demoHouseholdsCount: db.households.filter((h) => h.isDemo).length,
+    demoSponsorsCount: db.sponsors.filter((s) => s.isSampleDemo).length,
+  };
+}
+
+/**
+ * Permanently purges all sample demo households, demo circles, demo posts/plans/reports,
+ * and sample demo sponsors prior to real Dublin 43017 public launch — preserving 100% of
+ * real parent households, real circles, real sponsors, and inbound advertiser leads.
+ */
+export function purgeDemoData(
+  db: PorchlightDB,
+  adminActor: string = "admin:founder",
+  nowMs: number = Date.now()
+) {
+  const demoHids = new Set(db.households.filter((h) => h.isDemo).map((h) => h.id));
+  const demoCircleIds = new Set(db.circles.filter((c) => demoHids.has(c.ownerHouseholdId)).map((c) => c.id));
+  const demoSponsorIds = new Set(db.sponsors.filter((s) => s.isSampleDemo).map((s) => s.id));
+
+  db.households = db.households.filter((h) => !h.isDemo);
+  db.kids = db.kids
+    .filter((k) => !demoHids.has(k.householdId))
+    .map((k) => ({
+      ...k,
+      visibleCircleIds: k.visibleCircleIds.filter((cid) => !demoCircleIds.has(cid)),
+    }));
+  db.circles = db.circles.filter((c) => !demoCircleIds.has(c.id));
+  db.circleMembers = db.circleMembers.filter(
+    (m) => !demoHids.has(m.householdId) && !demoCircleIds.has(m.circleId)
+  );
+  db.vouches = db.vouches.filter(
+    (v) => !demoHids.has(v.fromHouseholdId) && !demoHids.has(v.toHouseholdId)
+  );
+  db.availability = db.availability
+    .filter((a) => !demoHids.has(a.householdId))
+    .map((a) => ({
+      ...a,
+      circleIds: a.circleIds.filter((cid) => !demoCircleIds.has(cid)),
+    }))
+    .filter((a) => a.circleIds.length > 0);
+  db.plans = db.plans.filter(
+    (p) => !demoHids.has(p.fromHouseholdId) && !demoHids.has(p.toHouseholdId)
+  );
+  db.blocks = db.blocks.filter(
+    (b) => !demoHids.has(b.householdId) && !demoHids.has(b.blockedHouseholdId)
+  );
+  db.safetyReports = db.safetyReports.filter(
+    (r) => !demoHids.has(r.reporterHouseholdId) && !demoHids.has(r.targetHouseholdId)
+  );
+  db.sponsors = db.sponsors.filter((s) => !s.isSampleDemo);
+  db.savedOffers = db.savedOffers.filter(
+    (s) => !demoHids.has(s.householdId) && !demoSponsorIds.has(s.sponsorId)
+  );
+  db.adReports = db.adReports.filter(
+    (r) => !demoHids.has(r.householdId) && !demoSponsorIds.has(r.sponsorId)
+  );
+
+  db.demoModeEnabled = false;
+
+  appendAudit(
+    db,
+    adminActor,
+    "DEMO_DATA_PURGED",
+    "system",
+    "launch_purge",
+    {
+      purgedHouseholds: demoHids.size,
+      purgedCircles: demoCircleIds.size,
+      purgedSponsors: demoSponsorIds.size,
+      remainingRealHouseholds: db.households.length,
+      remainingRealSponsors: db.sponsors.length,
+      preservedLeads: db.advertiserLeads.length,
+    },
+    nowMs
+  );
+
+  return {
+    purged: true,
+    demoModeEnabled: false,
+    purgedHouseholds: demoHids.size,
+    purgedCircles: demoCircleIds.size,
+    purgedSponsors: demoSponsorIds.size,
+    remainingRealHouseholds: db.households.length,
+    remainingRealSponsors: db.sponsors.length,
   };
 }
 
