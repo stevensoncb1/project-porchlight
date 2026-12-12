@@ -42,7 +42,7 @@ export function AdBanner({
     if (idx >= sponsors.length) setIdx(0);
   }, [sponsors.length, idx]);
 
-  // AdMob Limited Ads (npa=1) backfill placeholder when no direct ZIP sponsor is active
+  // Non-personalized local sponsor backfill when no direct ZIP sponsor is active
   if (sponsors.length === 0) {
     return (
       <div className="ad-banner">
@@ -50,15 +50,20 @@ export function AdBanner({
           AD
         </span>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div className="ad-label">Ad · Non-personalized local backfill (npa=1)</div>
-          <div className="truncate-1" style={{ fontSize: 13, fontWeight: 600 }}>
-            Your Columbus business could be right here
+          <div className="ad-label">Ad · Columbus Local Sponsor</div>
+          <div style={{ fontSize: 13.5, fontWeight: 600, lineHeight: 1.25 }}>
+            Reach Columbus parents
           </div>
-          <div className="truncate-1 muted" style={{ fontSize: 12 }}>
-            ZIP-only targeting · zero child data · Founding spots open
+          <div className="truncate-2 muted" style={{ fontSize: 12 }}>
+            ZIP-only · zero child data · Founding spots open
           </div>
         </div>
-        <button type="button" className="btn btn-primary btn-sm btn-pill" onClick={onOpenAdvertise}>
+        <button
+          type="button"
+          className="btn btn-primary btn-sm btn-pill"
+          style={{ flexShrink: 0, whiteSpace: "nowrap" }}
+          onClick={onOpenAdvertise}
+        >
           Advertise
         </button>
       </div>

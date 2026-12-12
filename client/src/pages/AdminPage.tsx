@@ -237,7 +237,8 @@ export function AdminPage({
                   {snap.metrics.verifiedLvl3Households} / {snap.metrics.totalHouseholds}
                 </strong>
                 <span className="muted" style={{ fontSize: 12 }}>
-                  {snap.metrics.nonDemoHouseholds} real signups
+                  {snap.metrics.nonDemoHouseholds}{" "}
+                  {snap.metrics.nonDemoHouseholds === 1 ? "real signup" : "real signups"}
                 </span>
               </div>
               <div className="card stack-xs">
@@ -395,7 +396,7 @@ export function AdminPage({
                     Ohio OAC Rule 109:4-3-02(D) enforces a mandatory Offer Terms &amp; Exclusions field on every
                     campaign.
                   </p>
-                  <div className="grid-2">
+                  <div className="grid-2-responsive">
                     <label className="field">
                       <span className="field-label">Business name</span>
                       <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Columbus Creamery" />
@@ -418,7 +419,7 @@ export function AdminPage({
                       placeholder="Valid Mon–Thu 2–6 PM; limit 1 per family; excludes holidays."
                     />
                   </label>
-                  <div className="grid-2">
+                  <div className="grid-2-responsive">
                     <label className="field">
                       <span className="field-label">Target ZIPs (comma-separated or ALL_COLUMBUS)</span>
                       <input className="input" value={zipCodes} onChange={(e) => setZipCodes(e.target.value)} />
@@ -524,8 +525,16 @@ export function AdminPage({
                         <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
                           <strong>{sp.name}</strong>
                           <span className="meta-chip">{sp.placement}</span>
-                          <span className={`meta-chip ${sp.isActive ? "live" : ""}`}>
-                            {sp.isActive ? "Active" : "Paused"}
+                          <span
+                            className={`meta-chip ${
+                              sp.isActive && !(sp.isSampleDemo && !snap.demoState.demoModeEnabled) ? "live" : ""
+                            }`}
+                          >
+                            {!sp.isActive
+                              ? "Paused"
+                              : sp.isSampleDemo && !snap.demoState.demoModeEnabled
+                              ? "Parked"
+                              : "Active"}
                           </span>
                           {sp.isSampleDemo && <span className="meta-chip amber">Sample Demo</span>}
                         </div>

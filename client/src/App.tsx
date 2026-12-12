@@ -367,7 +367,7 @@ export function App() {
               onClick={() => setOnboarding({ open: true })}
             >
               <UserPlus size={15} />
-              Create your real 18+ family account
+              Create your 18+ family account
             </button>
             {isFirebaseConfigured() && !firebaseSignedIn && (
               <button

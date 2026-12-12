@@ -72,7 +72,7 @@ export function AdvertisePage({
         </header>
 
         {/* Honest Launch Market Facts (Ohio CSPA § 1345.02 — ZERO fabricated audience numbers!) */}
-        <section className="grid-2" style={{ gap: 12 }}>
+        <section className="grid-2-responsive">
           <div className="card stack-xs">
             <span className="ad-label">Greater Columbus Launch Coverage</span>
             <strong className="font-display" style={{ fontSize: 22 }}>
@@ -129,8 +129,8 @@ export function AdvertisePage({
           className="card stack-xs"
           style={{ background: "var(--glow-soft)", borderColor: "hsla(42, 90%, 50%, 0.45)" }}
         >
-          <div className="row" style={{ gap: 8, color: "var(--glow-ink)" }}>
-            <Sparkles size={18} />
+          <div className="row" style={{ gap: 8, alignItems: "flex-start", color: "var(--glow-ink)" }}>
+            <Sparkles size={18} style={{ flexShrink: 0, marginTop: 3 }} />
             <strong className="font-display" style={{ fontSize: 17 }}>
               Columbus Founding Sponsor Window (Max 8 per ZIP · 1 per category)
             </strong>
@@ -185,8 +185,8 @@ export function AdvertisePage({
 
         {/* Ad Rules Box */}
         <section className="card-subtle stack-xs">
-          <div className="row" style={{ gap: 8 }}>
-            <ShieldCheck size={18} style={{ color: "var(--live)" }} />
+          <div className="row" style={{ gap: 8, alignItems: "flex-start" }}>
+            <ShieldCheck size={18} style={{ color: "var(--live)", flexShrink: 0, marginTop: 2 }} />
             <strong className="font-display" style={{ fontSize: 15 }}>
               Porchlight Ad Rules &amp; Family Standards
             </strong>
@@ -293,7 +293,7 @@ export function AdvertisePage({
                 </div>
               </div>
 
-              <div className="grid-2">
+              <div className="grid-2-responsive">
                 <label className="field">
                   <span className="field-label">Target 5-digit ZIP code(s) or ALL_COLUMBUS</span>
                   <input
